@@ -1,0 +1,61 @@
+name: Source
+
+# Keeps the AltStore / SideStore source (the gist with evropiani.json) up to
+# date with the newest release of every evropiani iOS app. See
+# .github/scripts/build-source.py. Needs the GIST_TOKEN secret (a token that
+# may edit gists); without it the source is only built, not written.
+
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/scripts/build-source.py
+      - .github/workflows/source.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: source
+  cancel-in-progress: false
+
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+
+      # What was read from each .ipa, so each one is downloaded only once.
+      - uses: actions/cache/restore@v4
+        with:
+          path: .source-cache
+          key: source-ipa-${{ github.run_id }}
+          restore-keys: source-ipa-
+
+      - name: Build the source and update the gist
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
+          GIST_ID: ${{ vars.SOURCE_GIST_ID || '6e3a3c18525a228d03924674430c4d48' }}
+          SOURCE_FILE: evropiani.json
+          CACHE_FILE: .source-cache/ipa.json
+          OUTPUT: evropiani.json
+        run: python3 .github/scripts/build-source.py
+
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: .source-cache
+          key: source-ipa-${{ github.run_id }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: evropiani.json
+          path: evropiani.json
+          retention-days: 7
