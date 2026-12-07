@@ -4,6 +4,7 @@ name: Source
 # date with the newest release of every evropiani iOS app. See
 # .github/scripts/build-source.py. Needs the GIST_TOKEN secret (a token that
 # may edit gists); without it the source is only built, not written.
+# Pushes that only change this job don't start a new Kultr build (ios.yml).
 
 on:
   schedule:
