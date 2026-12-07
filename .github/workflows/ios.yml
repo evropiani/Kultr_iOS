@@ -195,25 +195,20 @@ jobs:
             gh release create "$TAG" out/Kultr.ipa --title "Kultr for iOS ${VERSION}" --notes-file "$NOTES_FILE" --target "$GITHUB_SHA"
           fi
 
-      # The AltStore / SideStore source lives in a gist; this adds each new
-      # release to it (gist.github.com/evropiani/6e3a3c18525a228d03924674430c4d48,
-      # or SOURCE_GIST_ID if set). Needs a secret GIST_TOKEN (a classic token
-      # with only the "gist" scope); without it the step skips quietly.
-      - name: Update the source gist
+      # Puts this release into the AltStore / SideStore source (evropiani.json
+      # in the source gist), with the newest release of every other evropiani
+      # iOS app. Needs the GIST_TOKEN secret (a token with only the "gist"
+      # scope).
+      - name: Update the AltStore source
         if: github.ref == 'refs/heads/main'
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
           GIST_ID: ${{ vars.SOURCE_GIST_ID || '6e3a3c18525a228d03924674430c4d48' }}
-          BUILD: ${{ github.run_number }}
-          IPA: out/Kultr.ipa
-          REPOSITORY: ${{ github.repository }}
           SOURCE_FILE: evropiani.json
-          SOURCE_NAME: evropiani
-          DEVELOPER_NAME: evropiani
-          APP_DETAILS: .github/source/kultr.json
-          SOURCE_IDENTIFIER: app.evropiani.source
-          SOURCE_ICON: https://avatars.githubusercontent.com/u/298600384?s=400&u=352dc8c68bae25f44df17fdb24781be2d269ffbd&v=4
         run: |
-          export VERSION=$(grep -m1 "MARKETING_VERSION" Kultr.xcodeproj/project.pbxproj | sed -E 's/.*= ([^;]+);/\1/')
-          export NOTES_FILE=".github/release-notes/v${VERSION}.md"
-          python3 .github/scripts/update-source.py
+          if [ -z "$GIST_TOKEN" ]; then
+            echo "::warning::No GIST_TOKEN secret, so the AltStore source was not updated."
+            exit 0
+          fi
+          python3 .github/scripts/build-source.py

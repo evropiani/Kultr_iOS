@@ -3,11 +3,14 @@
 Builds the AltStore / SideStore source with every evropiani iOS app and puts
 it into the source gist.
 
-Run by .github/workflows/source.yml every 30 minutes. For each app it takes
+Run at the end of each app's release (the app's own workflow downloads this
+file from Kultr_iOS), and by .github/workflows/source.yml on a timer and by
+hand. For each app it takes
 the newest release (the newest test release when an app has no other), the
 store page from the app's own repository (.github/source/<app>.json), and the
 build number, minimum iOS and permissions from the .ipa itself: AltStore
-refuses to install an app whose permissions the source doesn't list. Older
+refuses to install an app whose permissions the source doesn't list. An .ipa
+the gist already describes (same address and size) isn't downloaded again. Older
 versions already in the gist stay below the new one, and so does the gist's
 news. The gist is only written when something changed.
 
@@ -16,7 +19,7 @@ Environment:
   GIST_TOKEN    may edit the gist; without it nothing is written to the gist
   GIST_ID       the gist's id
   SOURCE_FILE   the source's file name in the gist
-  CACHE_FILE    what was read from each .ipa, so it's downloaded only once
+  CACHE_FILE    optional: what was read from each .ipa, kept between runs
   OUTPUT        optional: also write the source to this file
 """
 
@@ -45,12 +48,12 @@ SOURCE = {
 
 # The apps, in the order the source lists them.
 APPS = [
-    {"repo": "Kultr_iOS", "name": "Kultr", "details": ".github/source/kultr.json", "category": "entertainment"},
-    {"repo": "KTube", "name": "KTube", "details": ".github/source/ktube.json", "category": "entertainment"},
-    {"repo": "Kinema", "name": "Kinema", "details": ".github/source/kinema.json", "category": "entertainment"},
-    {"repo": "KultrDL_iOS", "name": "KultrDL", "details": ".github/source/kultrdl.json", "category": "entertainment"},
-    {"repo": "KSocial", "name": "KSocial", "details": ".github/source/ksocial.json", "category": "social"},
-    {"repo": "Klean", "name": "Klean", "details": ".github/source/klean.json", "category": "photo-video"},
+    {"repo": "Kultr_iOS", "name": "Kultr", "bundle": "app.kultr.ios", "details": ".github/source/kultr.json", "category": "entertainment"},
+    {"repo": "KTube", "name": "KTube", "bundle": "app.ktube.ios", "details": ".github/source/ktube.json", "category": "entertainment"},
+    {"repo": "Kinema", "name": "Kinema", "bundle": "app.kinema.ios", "details": ".github/source/kinema.json", "category": "entertainment"},
+    {"repo": "KultrDL_iOS", "name": "KultrDL", "bundle": "app.kultr.dl", "details": ".github/source/kultrdl.json", "category": "entertainment"},
+    {"repo": "KSocial", "name": "KSocial", "bundle": "app.ksocial.ios", "details": ".github/source/ksocial.json", "category": "social"},
+    {"repo": "Klean", "name": "Klean", "bundle": "com.evropiani.klean", "details": ".github/source/klean.json", "category": "photo-video"},
 ]
 
 KEEP_VERSIONS = 10
@@ -163,13 +166,34 @@ def ipa_info(asset, cache):
     return cache[key]
 
 
+def known_from_gist(old, asset):
+    """What the gist already says about this exact .ipa (same address and size), if anything."""
+    versions = old.get("versions") or []
+    newest = versions[0] if versions and isinstance(versions[0], dict) else {}
+    if (newest.get("downloadURL") == asset["browser_download_url"] and newest.get("size") == asset["size"]
+            and newest.get("buildVersion") and isinstance(old.get("appPermissions"), dict)):
+        return {
+            "bundleIdentifier": old.get("bundleIdentifier"),
+            "version": newest.get("version"),
+            "buildVersion": newest["buildVersion"],
+            "minOSVersion": newest.get("minOSVersion"),
+            "appPermissions": old["appPermissions"],
+        }
+    return None
+
+
 def build_app(app, old_apps, cache):
     release = latest_release(app["repo"])
     if release is None:
         print(f"{app['name']}: no release with an .ipa yet, left out.")
         return None
     asset = next(a for a in release["assets"] if a["name"].endswith(".ipa"))
-    info = ipa_info(asset, cache)
+    old = old_apps.get(app["bundle"], {})
+    info = None if str(asset["id"]) in cache else known_from_gist(old, asset)
+    if info is None:
+        info = ipa_info(asset, cache)
+    if info["bundleIdentifier"] != app["bundle"]:
+        print(f"::warning::{app['name']}: the .ipa says {info['bundleIdentifier']}, expected {app['bundle']}.")
     version = info["version"] or release["tag_name"].lstrip("v")
     details = json.loads(file_from_repo(app["repo"], app["details"]))
     details.pop("appPermissions", None)  # always the ones read from the .ipa
@@ -183,7 +207,6 @@ def build_app(app, old_apps, cache):
         "size": asset["size"],
         "minOSVersion": info["minOSVersion"],
     }
-    old = old_apps.get(info["bundleIdentifier"], {})
     older = [v for v in old.get("versions", []) if isinstance(v, dict) and v.get("version") != version]
 
     result = {

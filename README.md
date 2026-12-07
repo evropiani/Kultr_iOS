@@ -171,8 +171,9 @@ run number.
 
 It then adds the release to the AltStore / SideStore source kept in a gist
 ([evropiani.json](https://gist.github.com/evropiani/6e3a3c18525a228d03924674430c4d48),
-by `.github/scripts/update-source.py`), when the repository has a `GIST_TOKEN`
-secret (a classic token with only the *gist* scope).
+by `.github/scripts/build-source.py`, which lists every evropiani iOS app),
+when the repository has a `GIST_TOKEN` secret (a token with only the *gist*
+scope). The **Source** workflow runs the same script on a timer and by hand.
 
 ## How it is put together
 
