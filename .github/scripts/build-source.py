@@ -244,7 +244,9 @@ def main():
             f.write(text)
 
     for app in source["apps"]:
-        print(f"{app['name']} {app['version']} ({app['bundleIdentifier']})")
+        older = ", ".join(v["version"] for v in app["versions"][1:]) or "none"
+        print(f"{app['name']} {app['version']} ({app['bundleIdentifier']}); older versions: {older}")
+    print(f"News items kept: {len(source['news'])}")
     if text == old_text:
         print("The source is already up to date.")
         return 0
