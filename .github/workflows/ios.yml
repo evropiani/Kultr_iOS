@@ -4,6 +4,10 @@ on:
   push:
     branches: ["**", "!ci-screenshots"]
     tags-ignore: ["**"]
+    # The AltStore source job (source.yml) doesn't need a new build.
+    paths-ignore:
+      - .github/workflows/source.yml
+      - .github/scripts/build-source.py
   workflow_dispatch:
 
 permissions:
