@@ -269,6 +269,9 @@ struct AlbumScreen: View {
                         Button { graph.actions.addToPlaylist(songs) } label: { Label("Add to playlist…", systemImage: "text.badge.plus") }
                         Button { graph.actions.addToCrate(.album(id: shown.id, name: shown.name)) } label: { Label("Add to crate…", systemImage: "shippingbox") }
                         Button { graph.actions.startInjektSet(songs.randomElement()) } label: { Label("Start an InjeKt set", systemImage: "sparkles") }
+                        if graph.editing.canEditAlbum(songs) {
+                            Button { graph.editing.editAlbum(shown, songs: songs) } label: { Label("Edit album…", systemImage: "pencil") }
+                        }
                         if shown.artistId != nil {
                             Divider()
                             Button { graph.actions.openArtist(shown.artistId) } label: { Label("Go to artist", systemImage: "person.fill") }

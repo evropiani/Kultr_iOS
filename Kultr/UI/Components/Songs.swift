@@ -64,6 +64,9 @@ struct SongMenuItems: View {
                 Label((song.userRating ?? 0) > 0 ? "Rating: \(song.userRating!) ★" : "Rate…", systemImage: "star.fill")
             }
             Button { actions.startInjektSet(song) } label: { Label("Start an InjeKt set from here", systemImage: "sparkles") }
+            if AppGraph.shared.editing.canEdit(song) {
+                Button { AppGraph.shared.editing.edit(song) } label: { Label("Edit song…", systemImage: "scissors") }
+            }
             Divider()
             if song.albumId != nil {
                 Button { actions.openAlbum(song.albumId) } label: { Label("Go to album", systemImage: "opticaldisc") }

@@ -4,6 +4,78 @@
 let UPDATE_LOG_JSON = ####"""
 [
  {
+  "version": "2.3.0",
+  "date": "2026-12-09",
+  "sections": [
+   {
+    "title": "",
+    "lines": [
+     {
+      "kind": "text",
+      "text": "Edit your songs right in Kultr: cut them, fix their details, and save them on your server."
+     }
+    ]
+   },
+   {
+    "title": "New",
+    "lines": [
+     {
+      "kind": "bullet",
+      "text": "**Song editor.** Hold a song (or open the player's **…** menu) and tap **Edit song…**."
+     },
+     {
+      "kind": "subbullet",
+      "text": "**Sound:** drag the start and end to trim, tap **Cut** to take a section out of the middle, and drag its edges. Zoom in up to 16×, move the selected edge by a tenth of a second or a second, and tap **Hear it** to listen to three seconds either side of it, the way the edit will sound. - **Details:** title, artist, album, album artist, track, disc, year, genre, lyrics and the cover (from Photos or Files)."
+     },
+     {
+      "kind": "bullet",
+      "text": "**Original quality.** Nothing is re-encoded into something worse. MP3s are cut at the nearest frame (a few hundredths of a second), FLAC, WAV, AIFF and Apple Lossless to the sample, and AAC is copied as it is. Ogg and Opus files can't be edited."
+     },
+     {
+      "kind": "bullet",
+      "text": "**Whole albums.** On an album, **…** → **Edit album…** changes the album, album artist, year, genre or cover in every song at once."
+     },
+     {
+      "kind": "bullet",
+      "text": "**Saved on your server.** Navidrome can't change music files itself, so Kultr saves the edited file straight into your music folder over **SFTP** or **WebDAV** (a seedbox's login works), then asks Navidrome to scan. Set it up in **Settings → Song editing**; the login stays on this iPhone and is never in a settings export. Music in folders on your iPhone is saved in place."
+     },
+     {
+      "kind": "bullet",
+      "text": "**Originals kept for a week.** Before a song is saved over, its original is kept on your iPhone for 7 days. Put it back from **Settings → Song editing**."
+     },
+     {
+      "kind": "bullet",
+      "text": "**For admins.** Editing only shows for admin accounts on the server (and for music on your iPhone)."
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "version": "2.2.0",
+  "date": "2026-12-09",
+  "sections": [
+   {
+    "title": "",
+    "lines": [
+     {
+      "kind": "text",
+      "text": "News about the K apps, shown right in Kultr."
+     }
+    ]
+   },
+   {
+    "title": "New",
+    "lines": [
+     {
+      "kind": "bullet",
+      "text": "**Announcements.** Now and then Kultr shows a short note when you open it, for example about a new K app to try or an update worth getting. Tap **Close** (or the note's button) and that note is gone for good; the next new one shows up without updating Kultr. Kultr looks for them at kultr.cc when it opens and when you come back to it. Offline, nothing shows."
+     }
+    ]
+   }
+  ]
+ },
+ {
   "version": "2.1.2",
   "date": "2026-11-17",
   "sections": [

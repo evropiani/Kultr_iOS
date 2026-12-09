@@ -13,6 +13,23 @@ struct WhatsNewItem: Identifiable {
  */
 enum WhatsNew {
     static let notes: [String: [WhatsNewItem]] = [
+        "2.3.0": [
+            WhatsNewItem(
+                icon: "scissors",
+                title: "Edit your songs",
+                text: "Hold a song and tap Edit song…: trim the start and end, cut sections out, and change its details, lyrics and cover. Cuts keep the original quality."
+            ),
+            WhatsNewItem(
+                icon: "square.stack.fill",
+                title: "Whole albums",
+                text: "On an album, … → Edit album… changes the album, album artist, year, genre or cover in every song at once."
+            ),
+            WhatsNewItem(
+                icon: "externaldrive.connected.to.line.below.fill",
+                title: "Saved on your server",
+                text: "Kultr saves edited songs into your music folder over SFTP or WebDAV and has Navidrome scan them. Set it up in Settings → Song editing. Each original stays on your iPhone for 7 days. For admin accounts."
+            ),
+        ],
         "2.0.1": [
             WhatsNewItem(
                 icon: "square.grid.2x2.fill",

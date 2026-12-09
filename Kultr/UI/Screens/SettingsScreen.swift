@@ -89,6 +89,12 @@ struct SettingsScreen: View {
                 }
                 link("Backup and reset", "externaldrive.fill") { BackupSettings() }
             }
+            // Editing is for admins of the server, and for the music on the phone.
+            if auth.active != nil && AppGraph.shared.editing.isAdmin {
+                Section {
+                    link("Song editing", "scissors") { EditingSettings() }
+                }
+            }
             Section {
                 link("About", "info.circle.fill") { AboutSection() }
             }

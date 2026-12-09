@@ -179,6 +179,9 @@ private struct PlayerTopBar: View {
                 if !song.isRadio {
                     Button { graph.actions.addToPlaylist([song]) } label: { Label("Add to playlist…", systemImage: "text.badge.plus") }
                     Button { graph.actions.rate(song) } label: { Label("Rate…", systemImage: "star.fill") }
+                    if graph.editing.canEdit(song) {
+                        Button { graph.editing.edit(song) } label: { Label("Edit song…", systemImage: "scissors") }
+                    }
                     if song.albumId != nil {
                         Button { onClose(); graph.actions.openAlbum(song.albumId) } label: { Label("Go to album", systemImage: "opticaldisc") }
                     }

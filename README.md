@@ -96,6 +96,12 @@ and Control Center controls, AirPlay, and downloads for offline listening.
   it happened (offline plays go later, exactly once), and plays from your
   other devices come back, so "played recently" and "played the most" are the
   same everywhere.
+- **Song editor (admins).** Trim a song's start and end, cut sections out,
+  and change its details, lyrics and cover, or an album's in all its songs at
+  once. Cuts keep the original quality (MP3 to the frame; FLAC, WAV, AIFF and
+  Apple Lossless to the sample; AAC copied). Navidrome can't write files, so
+  Kultr saves into the music folder over SFTP or WebDAV and has Navidrome
+  rescan; each original stays on the phone for 7 days.
 - **Several servers.** Sign in to more than one server, name them as you
   like, and switch between them. Each has its own library, downloads and
   history. Passwords are kept in the iOS Keychain.
@@ -179,11 +185,13 @@ scope). The **Source** workflow runs the same script on a timer and by hand.
 
 | Part | What it holds |
 | --- | --- |
-| `KultrCore` | Plain Swift, no UIKit or AVFoundation: the Subsonic API client, the tag reader (ID3, FLAC, MP4, WAV) and the catalogue builder for music on the phone, the version and release-notes readers, the audio analysis (FFT, tempo, key, structure), the InjeKt transition planner, the two-deck playback engine, the library sync, the SQLite library mirror, and the settings model with its import/export. A Swift package, unit-tested with `swift test`. The app compiles the same sources directly. |
+| `KultrCore` | Plain Swift, no UIKit or AVFoundation: the Subsonic API client, the tag reader (ID3, FLAC, MP4, WAV) and the catalogue builder for music on the phone, the song editor's tag writer and lossless cutter (AVFoundation only where it is there), the version and release-notes readers, the audio analysis (FFT, tempo, key, structure), the InjeKt transition planner, the two-deck playback engine, the library sync, the SQLite library mirror, and the settings model with its import/export. A Swift package, unit-tested with `swift test`. The app compiles the same sources directly. |
 | `Kultr` | The iOS app: a database per server, a download queue, background refresh for sync, a player that drives two AVFoundation decks through the core engine (with an audio tap for fades, EQ and filters), Now Playing and remote-command integration, and the SwiftUI interface. |
 
-No third-party dependencies: SwiftUI, AVFoundation, MediaPlayer, SQLite3,
-CryptoKit, Network and BackgroundTasks from the iOS SDK.
+SwiftUI, AVFoundation, MediaPlayer, SQLite3, CryptoKit, Network and
+BackgroundTasks from the iOS SDK. One outside package, for saving edited
+songs over SFTP: [Citadel](https://github.com/orlandos-nl/Citadel) (with
+SwiftNIO SSH).
 
 ## License
 

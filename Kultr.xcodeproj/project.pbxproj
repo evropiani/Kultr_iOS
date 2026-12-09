@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		C10000000000000000000001 /* Citadel in Frameworks */ = {isa = PBXBuildFile; productRef = C20000000000000000000001 /* Citadel */; };
+		C10000000000000000000002 /* NIOCore in Frameworks */ = {isa = PBXBuildFile; productRef = C20000000000000000000002 /* NIOCore */; };
+		C10000000000000000000003 /* NIOSSH in Frameworks */ = {isa = PBXBuildFile; productRef = C20000000000000000000003 /* NIOSSH */; };
 		B10000000000000000000001 /* KultrWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B20000000000000000000001 /* KultrWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
@@ -72,6 +75,9 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				C10000000000000000000001 /* Citadel in Frameworks */,
+				C10000000000000000000002 /* NIOCore in Frameworks */,
+				C10000000000000000000003 /* NIOSSH in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -140,6 +146,11 @@
 				B60000000000000000000001 /* Shared */,
 			);
 			name = Kultr;
+			packageProductDependencies = (
+				C20000000000000000000001 /* Citadel */,
+				C20000000000000000000002 /* NIOCore */,
+				C20000000000000000000003 /* NIOSSH */,
+			);
 			productName = Kultr;
 			productReference = A10000000000000000000001 /* Kultr.app */;
 			productType = "com.apple.product-type.application";
@@ -192,6 +203,11 @@
 			);
 			mainGroup = A40000000000000000000001;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				C30000000000000000000001 /* XCRemoteSwiftPackageReference "Citadel" */,
+				C30000000000000000000002 /* XCRemoteSwiftPackageReference "swift-nio" */,
+				C30000000000000000000003 /* XCRemoteSwiftPackageReference "swift-nio-ssh" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = A40000000000000000000002 /* Products */;
 			projectDirPath = "";
@@ -312,7 +328,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.2.0;
+				MARKETING_VERSION = 2.3.0;
 				OTHER_LDFLAGS = "-lsqlite3";
 				PRODUCT_BUNDLE_IDENTIFIER = app.kultr.ios;
 				PRODUCT_NAME = Kultr;
@@ -346,7 +362,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.2.0;
+				MARKETING_VERSION = 2.3.0;
 				OTHER_LDFLAGS = "-lsqlite3";
 				PRODUCT_BUNDLE_IDENTIFIER = app.kultr.ios;
 				PRODUCT_NAME = Kultr;
@@ -374,7 +390,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.2.0;
+				MARKETING_VERSION = 2.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = app.kultr.ios.widget;
 				PRODUCT_NAME = KultrWidget;
 				SKIP_INSTALL = YES;
@@ -403,7 +419,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.2.0;
+				MARKETING_VERSION = 2.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = app.kultr.ios.widget;
 				PRODUCT_NAME = KultrWidget;
 				SKIP_INSTALL = YES;
@@ -447,6 +463,52 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		C30000000000000000000001 /* XCRemoteSwiftPackageReference "Citadel" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/orlandos-nl/Citadel";
+			requirement = {
+				kind = exactVersion;
+				version = 0.12.0;
+			};
+		};
+		C30000000000000000000002 /* XCRemoteSwiftPackageReference "swift-nio" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/apple/swift-nio.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.81.0;
+			};
+		};
+		C30000000000000000000003 /* XCRemoteSwiftPackageReference "swift-nio-ssh" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/Joannis/swift-nio-ssh.git";
+			requirement = {
+				kind = versionRange;
+				maximumVersion = 0.4.0;
+				minimumVersion = 0.3.4;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		C20000000000000000000001 /* Citadel */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C30000000000000000000001 /* XCRemoteSwiftPackageReference "Citadel" */;
+			productName = Citadel;
+		};
+		C20000000000000000000002 /* NIOCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C30000000000000000000002 /* XCRemoteSwiftPackageReference "swift-nio" */;
+			productName = NIOCore;
+		};
+		C20000000000000000000003 /* NIOSSH */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C30000000000000000000003 /* XCRemoteSwiftPackageReference "swift-nio-ssh" */;
+			productName = NIOSSH;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = A70000000000000000000001 /* Project object */;
 }

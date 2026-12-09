@@ -25,9 +25,10 @@ final class AppGraph {
     private(set) lazy var actions = AppActions(graph: self)
     private(set) lazy var stations = StationLibrary(graph: self)
     private(set) lazy var crates = CrateLibrary(graph: self)
+    private(set) lazy var editing = EditingCenter(graph: self)
 
     private init() {
-        _ = (library, scrobbles, sync, offline, analysis, player, actions, stations, crates)
+        _ = (library, scrobbles, sync, offline, analysis, player, actions, stations, crates, editing)
 
         library.activate(auth.active?.id)
         auth.observeActive { [unowned self] profile in
@@ -40,6 +41,7 @@ final class AppGraph {
         offline.start()
         player.start()
         sync.onAppStart()
+        editing.start()
     }
 
     /** Close and delete everything stored for a server that has been forgotten. */

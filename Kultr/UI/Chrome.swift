@@ -112,6 +112,7 @@ private struct Dialogs: ViewModifier {
 
     func body(content: Content) -> some View {
         let ui = AppGraph.shared.ui
+        let editing = AppGraph.shared.editing
         content
             .sheet(isPresented: Binding(get: { active && ui.addToPlaylist != nil }, set: { if !$0 { ui.addToPlaylist = nil } })) {
                 AddToPlaylistSheet(songs: ui.addToPlaylist ?? []) { ui.addToPlaylist = nil }
@@ -140,6 +141,22 @@ private struct Dialogs: ViewModifier {
                     .environment(\.kultr, theme)
                     .presentationDetents([.medium, .large])
                     .presentationBackground(.regularMaterial)
+            }
+            .sheet(isPresented: Binding(get: { active && editing.song != nil }, set: { if !$0 { editing.song = nil } })) {
+                if let song = editing.song {
+                    SongEditorScreen(song: song) { editing.song = nil }
+                        .id(song.id)
+                        .environment(\.kultr, theme)
+                        .presentationDetents([.large])
+                }
+            }
+            .sheet(isPresented: Binding(get: { active && editing.album != nil }, set: { if !$0 { editing.album = nil } })) {
+                if let album = editing.album {
+                    AlbumEditorScreen(edit: album) { editing.album = nil }
+                        .id(album.id)
+                        .environment(\.kultr, theme)
+                        .presentationDetents([.large])
+                }
             }
     }
 }
