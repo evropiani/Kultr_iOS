@@ -26,6 +26,10 @@ struct RootView: View {
         )
         let coverId = AppGraph.shared.player.state.current?.artworkId
         AppContent()
+            .announcements(app: "Kultr", style: AnnouncementStyle(
+                card: theme.colors.elevated, ink: theme.colors.ink, ink2: theme.colors.ink2,
+                accent: theme.colors.accent, onAccent: theme.colors.onAccent, radius: theme.radii.lg
+            ))
             .environment(\.kultr, theme)
             .preferredColorScheme(settings.theme == .system ? nil : (dark ? .dark : .light))
             .tint(theme.colors.accent)
