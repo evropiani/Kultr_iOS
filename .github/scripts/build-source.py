@@ -40,7 +40,7 @@ SOURCE = {
     "name": "evropiani",
     "identifier": "app.evropiani.source",
     "subtitle": "Kultr and its sibling apps for iPhone and iPad.",
-    "description": "Free and open-source apps by evropiani: Kultr, KTube, Kinema, KultrDL, KSocial and Klean. New versions show up here on their own, a few minutes after each release.",
+    "description": "Free and open-source apps by evropiani: Kultr, Kinema, KTube, KultrDL, KSocial and Klean. New versions show up here on their own, a few minutes after each release.",
     "iconURL": "https://avatars.githubusercontent.com/u/298600384?s=400&u=352dc8c68bae25f44df17fdb24781be2d269ffbd&v=4",
     "website": "https://kultr.cc",
     "tintColor": "#C2410C",
@@ -49,8 +49,8 @@ SOURCE = {
 # The apps, in the order the source lists them.
 APPS = [
     {"repo": "Kultr_iOS", "name": "Kultr", "bundle": "app.kultr.ios", "details": ".github/source/kultr.json", "category": "entertainment"},
-    {"repo": "KTube", "name": "KTube", "bundle": "app.ktube.ios", "details": ".github/source/ktube.json", "category": "entertainment"},
     {"repo": "Kinema", "name": "Kinema", "bundle": "app.kinema.ios", "details": ".github/source/kinema.json", "category": "entertainment"},
+    {"repo": "KTube", "name": "KTube", "bundle": "app.ktube.ios", "details": ".github/source/ktube.json", "category": "entertainment"},
     {"repo": "KultrDL_iOS", "name": "KultrDL", "bundle": "app.kultr.dl", "details": ".github/source/kultrdl.json", "category": "entertainment"},
     {"repo": "KSocial", "name": "KSocial", "bundle": "app.ksocial.ios", "details": ".github/source/ksocial.json", "category": "social"},
     {"repo": "Klean", "name": "Klean", "bundle": "com.evropiani.klean", "details": ".github/source/klean.json", "category": "photo-video"},
