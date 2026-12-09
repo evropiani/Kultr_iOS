@@ -115,12 +115,13 @@ final class SFTPFiles: RemoteFiles {
 
     func list(_ path: String) async throws -> [(name: String, isFolder: Bool)] {
         let names = try await sftp.listDirectory(atPath: path.isEmpty ? "." : path)
-        return names.flatMap { $0.components }.compactMap { component in
+        let components: [SFTPPathComponent] = names.flatMap { $0.components }
+        return components.compactMap { component -> (name: String, isFolder: Bool)? in
             let name = component.filename
             guard name != ".", name != ".." else { return nil }
             // POSIX file type bits: 0o040000 is a directory.
             let folder = component.attributes.permissions.map { $0 & 0o170000 == 0o040000 } ?? component.longname.hasPrefix("d")
-            return (name, folder)
+            return (name: name, isFolder: folder)
         }
     }
 
@@ -252,11 +253,11 @@ final class WebDAVFiles: RemoteFiles {
     func list(_ path: String) async throws -> [(name: String, isFolder: Bool)] {
         guard let entries = try await propfind(path, depth: 1) else { return [] }
         let own = url(path).path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        return entries.compactMap { entry in
+        return entries.compactMap { entry -> (name: String, isFolder: Bool)? in
             let decoded = (entry.href.removingPercentEncoding ?? entry.href)
             let itemPath = (URL(string: decoded, relativeTo: base)?.path ?? decoded).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             guard itemPath != own, !itemPath.isEmpty else { return nil }
-            return (RemotePath.name(itemPath), entry.isFolder)
+            return (name: RemotePath.name(itemPath), isFolder: entry.isFolder)
         }
     }
 
