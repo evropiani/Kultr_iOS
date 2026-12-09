@@ -120,7 +120,10 @@ final class SFTPFiles: RemoteFiles {
             let name = component.filename
             guard name != ".", name != ".." else { return nil }
             // POSIX file type bits: 0o040000 is a directory.
-            let folder = component.attributes.permissions.map { $0 & 0o170000 == 0o040000 } ?? component.longname.hasPrefix("d")
+            var folder: Bool = component.longname.hasPrefix("d")
+            if let permissions = component.attributes.permissions {
+                folder = (permissions & 0o170000) == 0o040000
+            }
             return (name: name, isFolder: folder)
         }
     }
