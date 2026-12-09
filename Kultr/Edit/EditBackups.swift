@@ -24,7 +24,7 @@ final class EditBackups {
 
     private(set) var items: [EditBackup] = []
     @ObservationIgnored private let directory: URL
-    @ObservationIgnored private var listURL: URL { directory.appendingPathComponent("backups.json") }
+    private var listURL: URL { directory.appendingPathComponent("backups.json") }
 
     init() {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]

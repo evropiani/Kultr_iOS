@@ -400,7 +400,7 @@ private struct DetailsTab: View {
                 field(.genre)
             }
             Section("Lyrics") {
-                TextEditor(text: $model.edited[.lyrics])
+                TextEditor(text: Binding(get: { model.edited[.lyrics] }, set: { model.edited[.lyrics] = $0 }))
                     .frame(minHeight: 160)
                     .font(.body)
             }
@@ -415,12 +415,12 @@ private struct DetailsTab: View {
     }
 
     private func field(_ field: TagField, keyboard: UIKeyboardType = .default) -> some View {
-        @Bindable var model = model
+        let numeric = field == .year || field == .track || field == .disc
         return LabeledContent(field.label) {
-            TextField(field.label, text: $model.edited[field])
+            TextField(field.label, text: Binding(get: { model.edited[field] }, set: { model.edited[field] = $0 }))
                 .multilineTextAlignment(.trailing)
                 .keyboardType(keyboard)
-                .textInputAutocapitalization(field == .year || field == .track || field == .disc ? .never : .words)
+                .textInputAutocapitalization(numeric ? TextInputAutocapitalization.never : TextInputAutocapitalization.words)
         }
     }
 }

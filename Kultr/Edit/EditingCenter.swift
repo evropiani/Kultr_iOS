@@ -16,7 +16,7 @@ final class EditingCenter {
     var song: Song?
     /** The album whose songs are being edited together. */
     var album: AlbumEdit?
-    /** Settings → Editing, opened from the editor when the file connection is missing. */
+    /** Settings → Song editing, opened from the editor when the file connection is missing. */
     var setupOpen = false
 
     /** Whether each server's account is an admin, as last seen (kept so it is known offline). */
@@ -123,10 +123,10 @@ final class EditingCenter {
     /** Connects to the server's files; remembers the SFTP key the first time. */
     func openFiles() async throws -> (RemoteFiles, FileConnection) {
         guard let profile = graph.auth.active, var connection = FileConnectionStore.connection(for: profile.id), connection.isComplete else {
-            throw EditError("Set up how Kultr reaches your server's music files first (Settings → Editing).")
+            throw EditError("Set up how Kultr reaches your server's music files first (Settings → Song editing).")
         }
         guard let password = FileConnectionStore.password(for: profile.id) else {
-            throw EditError("The password for your server's files is missing. Enter it again in Settings → Editing.")
+            throw EditError("The password for your server's files is missing. Enter it again in Settings → Song editing.")
         }
         switch connection.kind {
         case .sftp:
@@ -173,7 +173,7 @@ final class EditingCenter {
         guard let client = graph.auth.client, let url = client.downloadUrl(song.id) else {
             throw EditError("Kultr isn't connected to the server.")
         }
-        let delegate = DownloadProgress(progress)
+        let delegate = OriginalDownload(progress)
         let (downloaded, response) = try await graph.auth.session.download(from: url, delegate: delegate)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw EditError("The server didn't send the file. Downloads may be switched off for this account.")
@@ -195,7 +195,7 @@ final class EditingCenter {
         let location = try await navidrome.location(songId: song.id, token: token)
             ?? NavidromeFiles.Location(path: song.path ?? "", libraryPath: nil, size: song.size)
         guard !location.path.isEmpty, let path = try await ServerPathFinder.find(location, on: files, connection: connection, expectedSize: song.size) else {
-            throw EditError("Kultr couldn't find “\(song.title)” in your server's files (Navidrome has it at \(location.absolute ?? location.path)). Set the music folder in Settings → Editing.")
+            throw EditError("Kultr couldn't find “\(song.title)” in your server's files (Navidrome has it at \(location.absolute ?? location.path)). Set the music folder in Settings → Song editing.")
         }
         if connection.serverPrefix == nil, let absolute = location.absolute, let learned = ServerPathFinder.learn(serverPath: absolute, remotePath: path) {
             connection.serverPrefix = learned.server
@@ -250,10 +250,13 @@ final class EditingCenter {
             try? await Task.sleep(for: .seconds(8))
             graph.sync.start(.check, quiet: true)
             var fresh: [Song] = []
-            for song in downloaded {
-                if let again = try? await graph.auth.client?.getSong(song.id) { fresh.append(again) }
+            if let client = graph.auth.client {
+                for song in downloaded {
+                    if let again = try? await client.getSong(song.id) { fresh.append(again) }
+                }
             }
-            if !fresh.isEmpty { await graph.offline.download(fresh, label: fresh.count == 1 ? fresh[0].title : fresh[0].album) }
+            let label: String? = fresh.count == 1 ? fresh.first?.title : fresh.first?.album
+            if !fresh.isEmpty { await graph.offline.download(fresh, label: label) }
         }
     }
 
@@ -301,7 +304,7 @@ struct AlbumEdit: Identifiable {
     var songs: [Song]
 }
 
-private final class DownloadProgress: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+private final class OriginalDownload: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     let report: @Sendable (Double) -> Void
     init(_ report: @escaping @Sendable (Double) -> Void) { self.report = report }
 

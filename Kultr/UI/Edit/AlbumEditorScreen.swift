@@ -256,9 +256,8 @@ struct AlbumEditorScreen: View {
     }
 
     private func field(_ field: TagField, keyboard: UIKeyboardType = .default) -> some View {
-        @Bindable var model = model
-        return LabeledContent(field.label) {
-            TextField(field.label, text: $model.edited[field])
+        LabeledContent(field.label) {
+            TextField(field.label, text: Binding(get: { model.edited[field] }, set: { model.edited[field] = $0 }))
                 .multilineTextAlignment(.trailing)
                 .keyboardType(keyboard)
         }

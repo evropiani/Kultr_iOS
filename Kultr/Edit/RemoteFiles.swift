@@ -58,7 +58,7 @@ private final class HostKeyCheck: NIOSSHClientServerAuthenticationDelegate, @unc
         _seen = key
         lock.unlock()
         if let expected, !expected.isEmpty, expected != key {
-            validationCompletePromise.fail(EditError("The server's key has changed since Kultr last connected. If you didn't change the server, someone may be in between. Forget the key in Settings → Editing to trust the new one."))
+            validationCompletePromise.fail(EditError("The server's key has changed since Kultr last connected. If you didn't change the server, someone may be in between. Forget the key in Settings → Song editing to trust the new one."))
         } else {
             validationCompletePromise.succeed(())
         }

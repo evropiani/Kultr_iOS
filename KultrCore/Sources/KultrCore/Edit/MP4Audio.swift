@@ -60,7 +60,7 @@ enum MP4Audio {
     // ------------------------------------------------------------ reading --
 
     /** The first sound track and every one of its packets. */
-    static func soundTrack(_ b: [UInt8]) throws -> (moov: Atom, track: Track) {
+    static func soundTrack(_ b: [UInt8]) throws -> (moov: MP4Tags.Atom, track: Track) {
         let top = MP4Tags.atoms(b, from: 0, to: b.count)
         if top.contains(where: { $0.type == "moof" }) { throw EditError("Kultr can't cut a fragmented MP4 file.") }
         guard MP4Tags.isMP4(b), let moov = top.first(where: { $0.type == "moov" }) else { throw EditError.damaged }
