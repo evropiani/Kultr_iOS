@@ -3,9 +3,9 @@ import AVFoundation
 import Foundation
 
 /**
- * Renders an edited copy of a song: cuts at full quality (MP3, WAV and AIFF
- * by copying bytes, FLAC and Apple Lossless by decoding and encoding again
- * losslessly, AAC by copying its packets) and then writes the tags.
+ * Renders an edited copy of a song: cuts at full quality (MP3, WAV, AIFF
+ * and AAC by copying bytes, FLAC and Apple Lossless by decoding and
+ * encoding again losslessly) and then writes the tags.
  */
 enum AudioEditing {
     /** What the file is and what is in it, for the editor. */
@@ -67,16 +67,20 @@ enum AudioEditing {
             }
         case .mp4:
             if let kept {
-                let source = work.appendingPathComponent("in.m4a")
-                let cut = work.appendingPathComponent("out.m4a")
-                try FileManager.default.copyItem(at: input, to: source)
                 switch MP4Tags.codec(original) {
-                case "alac": try recodeLossless(input: source, output: cut, kept: kept)
-                case "mp4a": try await passthroughCut(input: source, output: cut, kept: kept)
-                default: throw EditError("Kultr can cut AAC and Apple Lossless M4A files, not this one.")
+                case "alac":
+                    let source = work.appendingPathComponent("in.m4a")
+                    let cut = work.appendingPathComponent("out.m4a")
+                    try FileManager.default.copyItem(at: input, to: source)
+                    try recodeLossless(input: source, output: cut, kept: kept)
+                    let fresh = [UInt8](try Data(contentsOf: cut))
+                    result = try MP4Tags.apply(changes, to: fresh, itemsFrom: original, afterCut: true)
+                case "mp4a":
+                    // AAC packets are copied as they are: nothing is encoded again.
+                    result = try MP4Tags.apply(changes, to: try MP4Audio.cut(original, kept: kept), afterCut: true)
+                default:
+                    throw EditError("Kultr can cut AAC and Apple Lossless M4A files, not this one.")
                 }
-                let fresh = [UInt8](try Data(contentsOf: cut))
-                result = try MP4Tags.apply(changes, to: fresh, itemsFrom: original)
             } else {
                 result = try MP4Tags.apply(changes, to: original)
             }
@@ -145,36 +149,7 @@ enum AudioEditing {
             }
         }
         guard written > 0 else { throw EditError("Nothing would be left of the song.") }
-    }
-
-    /** Cuts AAC in an M4A by copying the kept packets: no re-encoding. */
-    static func passthroughCut(input: URL, output: URL, kept: [Range<Int64>]) async throws {
-        let asset = AVURLAsset(url: input)
-        guard let track = try await asset.loadTracks(withMediaType: .audio).first else { throw EditError.damaged }
-        let composition = AVMutableComposition()
-        guard let target = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else {
-            throw EditError("The M4A could not be cut.")
-        }
-        var cursor = CMTime.zero
-        for piece in kept {
-            let range = CMTimeRange(start: CMTime(value: piece.lowerBound, timescale: 1000), end: CMTime(value: piece.upperBound, timescale: 1000))
-            try target.insertTimeRange(range, of: track, at: cursor)
-            cursor = CMTimeAdd(cursor, range.duration)
-        }
-        guard let session = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough) else {
-            throw EditError("The M4A could not be cut without re-encoding it.")
-        }
-        try? FileManager.default.removeItem(at: output)
-        if #available(iOS 18, macOS 15, *) {
-            try await session.export(to: output, as: .m4a)
-        } else {
-            session.outputURL = output
-            session.outputFileType = .m4a
-            await session.export()
-            if session.status != .completed {
-                throw session.error ?? EditError("The M4A could not be cut without re-encoding it.")
-            }
-        }
+        if #available(iOS 18, macOS 15, *) { sink.close() }
     }
 
     // ----------------------------------------------------------- waveform --

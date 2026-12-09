@@ -98,6 +98,15 @@ enum MP4Tags {
         return atoms(b, from: ilst.contentStart, to: ilst.end).map { Item(type: $0.type, bytes: Array(b[$0.start..<$0.end])) }
     }
 
+    /** A "----:com.apple.iTunes:iTunSMPB" item: the encoder's delay, padding and length. */
+    static func isGaplessNote(_ item: Item) -> Bool {
+        guard item.type == "----" else { return false }
+        let b = item.bytes
+        return atoms(b, from: 8, to: b.count).contains { child in
+            child.type == "name" && child.size >= 12 && String(decoding: b[(child.contentStart + 4)..<child.end], as: UTF8.self) == "iTunSMPB"
+        }
+    }
+
     /** The first "data" atom of an item: its type code and value. */
     static func data(_ item: Item) -> (type: Int, value: [UInt8])? {
         let b = item.bytes
@@ -196,11 +205,21 @@ enum MP4Tags {
      * [b] with its item list changed. With [itemsFrom], the list starts as
      * that file's (to carry the tags over to a re-encoded copy).
      */
-    static func apply(_ changes: TagChanges, to b: [UInt8], itemsFrom other: [UInt8]? = nil) throws -> [UInt8] {
+    /**
+     * [b] with [changes] in its item list. [other], when given, is where the
+     * items come from (the original of a cut file). After a cut, the old
+     * gapless note (iTunSMPB) would give the old length, so it is dropped;
+     * [b]'s own, written for the new sound, stays.
+     */
+    static func apply(_ changes: TagChanges, to b: [UInt8], itemsFrom other: [UInt8]? = nil, afterCut: Bool = false) throws -> [UInt8] {
         guard isMP4(b), let found = locate(b) else { throw EditError.damaged }
         let top = atoms(b, from: 0, to: b.count)
         if top.contains(where: { $0.type == "moof" }) { throw EditError("Kultr can't change the tags of a fragmented MP4 file.") }
-        let startItems = other.map { items($0) } ?? items(b)
+        var startItems = other.map { items($0) } ?? items(b)
+        if afterCut {
+            startItems.removeAll(where: isGaplessNote)
+            if other != nil { startItems += items(b).filter(isGaplessNote) }
+        }
         let newItems = applied(changes, to: startItems)
         let ilst = atom("ilst", newItems.flatMap { $0.bytes })
 

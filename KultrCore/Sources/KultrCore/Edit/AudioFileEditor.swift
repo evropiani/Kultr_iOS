@@ -30,8 +30,8 @@ enum EditableFormat: String, Sendable {
 
 /**
  * Reads and changes tags in every editable format, and cuts the formats
- * that can be cut by copying bytes (MP3, WAV, AIFF). FLAC, Apple Lossless
- * and AAC are cut through AVFoundation ([AudioEditing]).
+ * that can be cut by copying bytes (MP3, WAV, AIFF, AAC). FLAC and Apple
+ * Lossless are cut through AVFoundation ([AudioEditing]).
  */
 enum AudioFileEditor {
     static func values(_ b: [UInt8], format: EditableFormat) -> TagValues {

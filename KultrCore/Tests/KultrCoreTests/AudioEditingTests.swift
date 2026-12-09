@@ -28,7 +28,8 @@ final class AudioEditingTests: XCTestCase {
         for channel in 0..<Int(format.channelCount) {
             let samples = buffer.floatChannelData![channel]
             for k in 0..<Int(frames) {
-                let pitch = 220.0 * Double(1 + k / 44_100)
+                // A new pitch every second, never a whole number of waves in half a second.
+                let pitch = 223.0 + 220.0 * Double(k / 44_100)
                 samples[k] = Float(sin(2 * Double.pi * pitch * Double(k) / rate) * 0.5)
             }
         }
@@ -78,6 +79,10 @@ final class AudioEditingTests: XCTestCase {
         let output = folder.appendingPathComponent("cut.m4a")
         var edit = TagChanges()
         edit.fields[.title] = "Lossless"
+        // The cut itself, before any tags: one second, as written.
+        let plain = folder.appendingPathComponent("plain.m4a")
+        try AudioEditing.recodeLossless(input: source, output: plain, kept: [500..<1_500])
+        XCTAssertEqual(try AVAudioFile(forReading: plain).length, 44_100)
         try await AudioEditing.render(input: source, output: output, kept: [500..<1_500], changes: edit)
         let opened = try AudioEditing.open(output)
         XCTAssertEqual(opened.values[.title], "Lossless")
