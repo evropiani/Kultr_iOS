@@ -89,6 +89,8 @@ final class AVDeck: NSObject, Deck {
 
     private var level: Float = 0
     private var rate: Float = 1
+    /** Exact lengths measured from the audio files, by queue item uid (see [measure]). */
+    private var measuredMs: [Int64: Int64] = [:]
 
     init(name: String, sources: DeckSources, eq: EqState) {
         self.name = name
@@ -149,8 +151,13 @@ final class AVDeck: NSObject, Deck {
 
     var durationMs: Int64 {
         guard let current = currentPlayerItem else { return -1 }
+        if let uid = item?.uid, let exact = measuredMs[uid] { return exact }
         let seconds = CMTimeGetSeconds(current.duration)
         return seconds.isFinite && seconds > 0 ? Int64(seconds * 1000) : -1
+    }
+
+    var durationIsExact: Bool {
+        currentPlayerItem != nil && item.map { measuredMs[$0.uid] != nil } == true
     }
 
     var bufferedPositionMs: Int64 {
@@ -279,8 +286,65 @@ final class AVDeck: NSObject, Deck {
             fail("Sign in to a server to play this.")
             return
         }
+        measuredMs = [:]
+        measure(source, for: item)
         prepare(source, for: item, token: token)
     }
+
+    // ---------------------------------------------------------- length --
+
+    /**
+     * Measures the real length of [queued]'s audio from its file: at once for
+     * a file on the phone, else once the stream has fully arrived in the
+     * cache. AVPlayer only estimates the length of some files (FLAC and MP3
+     * among them) from their first seconds, which can come up well short:
+     * the end time showed 3:02 for a song that played on past 3:20.
+     */
+    private func measure(_ source: DeckSource, for queued: QueueItem) {
+        switch source {
+        case .file(let url, let mime):
+            measure(url, mime: mime, for: queued.uid)
+        case .stream(let streaming, _):
+            let mime = queued.song.contentType
+            let uid = queued.uid
+            streaming.whenCached { [weak self] url in
+                Task { @MainActor in self?.measure(url, mime: mime, for: uid) }
+            }
+        case .radio, .direct:
+            break
+        }
+    }
+
+    private func measure(_ url: URL, mime: String?, for uid: Int64) {
+        Task { [weak self] in
+            guard let ms = await Self.exactLength(of: url, mime: mime) else { return }
+            guard let self, self.item?.uid == uid || self.following?.uid == uid else { return }
+            let before = self.durationMs
+            self.measuredMs[uid] = ms
+            guard self.item?.uid == uid else { return }
+            if abs(before - ms) > 1_000 {
+                PlaybackLog.note("\(self.name): “\(self.item?.song.title ?? "")” is \(ms / 1000) s long, not \(max(0, before) / 1000) s as first read")
+            }
+            self.changed(force: true)
+        }
+    }
+
+    /** The length of the audio in [url], read precisely (the whole file if need be). */
+    nonisolated private static func exactLength(of url: URL, mime: String?) async -> Int64? {
+        var options: [String: Any] = [AVURLAssetPreferPreciseDurationAndTimingKey: true]
+        if let mime, !knownExtensions.contains(url.pathExtension.lowercased()) {
+            options[AVURLAssetOverrideMIMETypeKey] = mime
+        }
+        let asset = AVURLAsset(url: url, options: options)
+        guard let time = try? await asset.load(.duration) else { return nil }
+        let seconds = CMTimeGetSeconds(time)
+        return seconds.isFinite && seconds > 1 ? Int64((seconds * 1000).rounded()) : nil
+    }
+
+    /** File types AVFoundation recognises by their extension alone. */
+    nonisolated private static let knownExtensions: Set<String> = [
+        "mp3", "m4a", "m4b", "mp4", "aac", "flac", "wav", "aif", "aiff", "caf", "alac",
+    ]
 
     private func prepare(_ source: DeckSource, for queued: QueueItem, token expected: Int) {
         Task { [weak self] in
@@ -307,8 +371,7 @@ final class AVDeck: NSObject, Deck {
             let item = AVPlayerItem(url: url)
             return (item, nil)
         case .file(let url, let mime):
-            let known = ["mp3", "m4a", "m4b", "mp4", "aac", "flac", "wav", "aif", "aiff", "caf", "alac"]
-            if let mime, !known.contains(url.pathExtension.lowercased()) {
+            if let mime, !Self.knownExtensions.contains(url.pathExtension.lowercased()) {
                 asset = AVURLAsset(url: url, options: [AVURLAssetOverrideMIMETypeKey: mime])
             } else {
                 asset = AVURLAsset(url: url)
@@ -496,6 +559,7 @@ final class AVDeck: NSObject, Deck {
         dropFollowing()
         guard let next, item != nil, !isRadio, let source = sources.source(for: next) else { return }
         following = next
+        measure(source, for: next)
         let expected = token
         Task { [weak self] in
             guard let self else { return }
@@ -537,6 +601,7 @@ final class AVDeck: NSObject, Deck {
         followingPlayerItem = nil
         following = nil
         item = next
+        measuredMs = measuredMs.filter { $0.key == next.uid }
         ended = false
         player.actionAtItemEnd = .pause
         listener?.onAutoAdvanced(self, item: next)

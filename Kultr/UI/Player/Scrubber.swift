@@ -22,6 +22,9 @@ struct Scrubber: View {
     @State private var dragFraction: Double?
     @State private var grid: BeatGrid?
 
+    /** Room the canvas has beyond each end of the bar: the largest playhead (pulse while dragging) fits. */
+    private static let overhang: CGFloat = 24
+
     var body: some View {
         let c = theme.colors
         let fraction = dragFraction ?? (durationMs > 0 ? min(1, max(0, Double(positionMs) / Double(durationMs))) : 0)
@@ -35,6 +38,10 @@ struct Scrubber: View {
                         draw(context, size, fraction: fraction, phase: phase, colors: c)
                     }
                 }
+                // The canvas reaches past both ends of the bar, so the playhead
+                // (and its glow) is drawn whole at 0:00 and at the end instead of
+                // being cut in half by the canvas edge. Touches still map to the bar.
+                .padding(.horizontal, -Self.overhang)
                 .contentShape(Rectangle())
                 .overlay(alignment: .topLeading) {
                     // The lens: while you drag, the time and the beats under your finger, magnified.
@@ -81,9 +88,12 @@ struct Scrubber: View {
     }
 
     private func draw(_ context: GraphicsContext, _ size: CGSize, fraction: Double, phase: Double, colors c: KultrColors) {
+        // The bar runs between the overhangs; everything below is drawn from its start.
+        var context = context
+        context.translateBy(x: Self.overhang, y: 0)
         let h: CGFloat = 4
         let y = size.height / 2
-        let w = size.width
+        let w = max(0, size.width - 2 * Self.overhang)
         let track = Path(roundedRect: CGRect(x: 0, y: y - h / 2, width: w, height: h), cornerRadius: h / 2)
         context.fill(track, with: .color(c.ink4))
 

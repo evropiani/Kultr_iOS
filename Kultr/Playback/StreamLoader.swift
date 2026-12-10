@@ -127,6 +127,9 @@ final class StreamingResource: NSObject, AVAssetResourceLoaderDelegate, URLSessi
     }
 
     private var ranges: [Int: RangeFetch] = [:]
+    /** The complete copy in the cache, once the whole stream has arrived. */
+    private var cachedFile: URL?
+    private var onCached: [@Sendable (URL) -> Void] = []
 
     /** Requests this far beyond the download get a ranged fetch instead of waiting. */
     private static let farAhead: Int64 = 768 * 1024
@@ -156,6 +159,7 @@ final class StreamingResource: NSObject, AVAssetResourceLoaderDelegate, URLSessi
             }
             pending = []
             ranges = [:]
+            onCached = []
             try? writer?.close()
             try? reader?.close()
             writer = nil
@@ -374,5 +378,22 @@ final class StreamingResource: NSObject, AVAssetResourceLoaderDelegate, URLSessi
         try? writer?.synchronize()
         // On this queue, so the file cannot be deleted by invalidate() mid-copy.
         StreamCache.shared.store(tempURL, as: cacheTarget)
+        guard FileManager.default.fileExists(atPath: cacheTarget.path) else { return }
+        cachedFile = cacheTarget
+        let waiting = onCached
+        onCached = []
+        for handler in waiting { handler(cacheTarget) }
+    }
+
+    /**
+     * Calls [handler] with the complete cached copy once the whole stream has
+     * arrived, or at once if it already has. Never called when the stream
+     * cache is off or the download fails.
+     */
+    func whenCached(_ handler: @escaping @Sendable (URL) -> Void) {
+        queue.async { [self] in
+            guard !invalidated else { return }
+            if let cachedFile { handler(cachedFile) } else { onCached.append(handler) }
+        }
     }
 }

@@ -82,6 +82,8 @@ final class PlaybackEngine: DeckListener {
      * silence after this one stops.
      */
     static let planDeadlineMs: Int64 = 15_000
+    /** Lengths that differ by less than this are the same (the server rounds to whole seconds). */
+    static let lengthSlackMs: Int64 = 2_000
     static let incomingStartTimeoutMs: Int64 = 5_000
     /**
      * Playing, but nothing heard for this long: the player may have been
@@ -164,11 +166,14 @@ final class PlaybackEngine: DeckListener {
     private final class Pending {
         let item: QueueItem
         let plan: TransitionPlan
+        /** The outgoing track's length the plan was made for. */
+        let plannedForMs: Int64
         /** Whether the next track's audio has been loaded for it yet (see [primeLeadMs]). */
         var primed = false
-        init(item: QueueItem, plan: TransitionPlan) {
+        init(item: QueueItem, plan: TransitionPlan, plannedForMs: Int64) {
             self.item = item
             self.plan = plan
+            self.plannedForMs = plannedForMs
         }
     }
 
@@ -259,11 +264,22 @@ final class PlaybackEngine: DeckListener {
         stopped ? stoppedPositionMs : max(active.bufferedPositionMs, positionMs)
     }
 
-    /** Duration of the current item, from the deck when known, else from the server. */
+    /**
+     * Length of the current item: the deck's once it has measured the file,
+     * else the deck's estimate, else the server's. The player estimates some
+     * files' length from their first seconds (FLAC and MP3 especially), and a
+     * loud start makes that well short of the real end; the server read the
+     * length from the file itself, so while the two disagree by more than a
+     * rounding, the server's wins. A length that is too short showed as the
+     * wrong end time and made InjeKt mix out before the song had finished.
+     */
     var durationMs: Int64 {
-        let fromDeck: Int64 = !stopped && active.item?.uid == currentItem?.uid ? active.durationMs : -1
-        if fromDeck > 0 { return fromDeck }
-        return Int64(currentItem?.song.duration ?? 0) * 1000
+        let server = Int64(currentItem?.song.duration ?? 0) * 1000
+        guard !stopped, active.item?.uid == currentItem?.uid else { return server }
+        let fromDeck = active.durationMs
+        if fromDeck <= 0 { return server }
+        if !active.durationIsExact && server - fromDeck > Self.lengthSlackMs { return server }
+        return fromDeck
     }
 
     var isTransitioning: Bool { crossing != nil }
@@ -635,6 +651,13 @@ final class PlaybackEngine: DeckListener {
 
         let duration = durationMs
         if duration <= 0 { return }
+        if let p = pending, !p.primed, p.plannedForMs > 0, abs(duration - p.plannedForMs) > Self.lengthSlackMs,
+           duration - position > Self.planDeadlineMs {
+            // The track turned out to be another length than the plan was made
+            // for (the file has been measured now): plan the hand-over again.
+            clearPending()
+            return
+        }
         if let p = pending {
             if !p.primed {
                 if dueMs(p, duration) - position > Self.primeLeadMs { return }
@@ -650,7 +673,7 @@ final class PlaybackEngine: DeckListener {
             // Still planning this close to the end: don't wait any longer.
             planTask?.cancel()
             planTask = nil
-            setPending(next, fallbackPlan(Double(duration) / 1000))
+            setPending(next, fallbackPlan(Double(duration) / 1000), plannedForMs: duration)
         }
     }
 
@@ -781,7 +804,7 @@ final class PlaybackEngine: DeckListener {
                 self.preparedFor = nil
                 return
             }
-            self.setPending(next, plan)
+            self.setPending(next, plan, plannedForMs: Int64((context.durationA * 1000).rounded()))
         }
     }
 
@@ -857,8 +880,8 @@ final class PlaybackEngine: DeckListener {
         extendRetryAt = 0
     }
 
-    private func setPending(_ item: QueueItem, _ plan: TransitionPlan) {
-        let p = Pending(item: item, plan: plan)
+    private func setPending(_ item: QueueItem, _ plan: TransitionPlan, plannedForMs: Int64) {
+        let p = Pending(item: item, plan: plan, plannedForMs: plannedForMs)
         pending = p
         if let current = currentItem { lastPlan = (current.uid, plan) }
         // Load the next track now only if the hand-over is close; otherwise

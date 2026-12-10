@@ -31,6 +31,12 @@ protocol Deck: AnyObject {
 
     /** Length of the loaded item, or a value <= 0 when not known yet. */
     var durationMs: Int64 { get }
+
+    /**
+     * Whether [durationMs] was measured from the whole file. Until then it may
+     * be an estimate from the first seconds of audio, which can be well short.
+     */
+    var durationIsExact: Bool { get }
     var bufferedPositionMs: Int64 { get }
 
     /** True when audio is actually coming out. */
@@ -63,6 +69,10 @@ protocol Deck: AnyObject {
     func setSweepHz(_ hz: Float)
 
     func setListener(_ listener: DeckListener?)
+}
+
+extension Deck {
+    var durationIsExact: Bool { false }
 }
 
 @MainActor

@@ -4,6 +4,38 @@
 let UPDATE_LOG_JSON = ####"""
 [
  {
+  "version": "2.3.1",
+  "date": "2026-12-10",
+  "sections": [
+   {
+    "title": "What's fixed",
+    "lines": [
+     {
+      "kind": "bullet",
+      "text": "**The end time is the song's real length.** Kultr took the length from the player, and the player only estimates it for some files (FLAC and MP3 among them) from their first seconds. A loud start makes that guess well short: a song showed 3:02 and played on past 3:20. Now, while the player's guess is shorter than the length your server read from the file, Kultr shows the server's. And as soon as the whole file is on your iPhone (downloaded, in your music folders, or fully streamed into the cache), Kultr measures it and uses that."
+     },
+     {
+      "kind": "bullet",
+      "text": "**InjeKt mixes out at the real end.** It planned from the same short length, so it could start the next song while this one still had twenty seconds to go. When a song turns out to be another length than the plan was made for, InjeKt plans the mix again."
+     },
+     {
+      "kind": "bullet",
+      "text": "**The seek bar's dot is whole at 0:00 and at the end.** It was drawn half outside the bar's area and cut off there, so it looked tucked behind something."
+     }
+    ]
+   },
+   {
+    "title": "Under the hood",
+    "lines": [
+     {
+      "kind": "bullet",
+      "text": "When the measured length differs from the first one, the playback log notes both."
+     }
+    ]
+   }
+  ]
+ },
+ {
   "version": "2.3.0",
   "date": "2026-12-09",
   "sections": [

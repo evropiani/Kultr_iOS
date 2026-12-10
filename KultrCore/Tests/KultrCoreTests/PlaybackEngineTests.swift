@@ -9,6 +9,7 @@ final class FakeDeck: Deck {
     var item: QueueItem?
     var status: DeckStatus = .idle
     var durationMs: Int64 = -1
+    var durationIsExact = false
     private var base: Int64 = 0
     private var since: Int64?
     private var wantPlay = false
@@ -406,6 +407,45 @@ final class PlaybackEngineTests: XCTestCase, EngineHost {
         XCTAssertNil(engine.currentPlan)
         await advance(500)
         XCTAssertTrue((5_000...6_000).contains(engine.positionMs))
+    }
+
+    func testAShortGuessAtTheLengthGivesWayToTheServers() async {
+        // The player guessed 3:02 from the first seconds; the server read 3:24 from the file.
+        engine.setQueue(engine.newItems(songs(["1", "2"], seconds: 204)), startIndex: 0, startPositionMs: 0)
+        a.durationMs = 182_000
+        engine.setPlayWhenReady(true)
+        await advance(1_000)
+        XCTAssertEqual(engine.durationMs, 204_000)
+        // The crossfade is planned from the real end, not twenty seconds early.
+        XCTAssertEqual(engine.currentPlan?.startAt ?? 0, 198, accuracy: 0.01)
+    }
+
+    func testAMeasuredLengthWins() async {
+        engine.setQueue(engine.newItems(songs(["1", "2"], seconds: 204)), startIndex: 0, startPositionMs: 0)
+        a.durationMs = 182_000
+        a.durationIsExact = true
+        engine.setPlayWhenReady(true)
+        await advance(1_000)
+        XCTAssertEqual(engine.durationMs, 182_000)
+        // A rounding difference with the server is no reason to doubt the player.
+        a.durationIsExact = false
+        a.durationMs = 203_400
+        XCTAssertEqual(engine.durationMs, 203_400)
+    }
+
+    func testAPlanIsMadeAgainWhenTheTrackTurnsOutLonger() async {
+        await start(["1", "2"], seconds: 60)
+        await advance(1_000)
+        XCTAssertEqual(engine.currentPlan?.startAt ?? 0, 54, accuracy: 0.01)
+        // The whole file has arrived and measures 80 seconds.
+        a.durationMs = 80_000
+        a.durationIsExact = true
+        await advance(1_000)
+        XCTAssertEqual(engine.currentPlan?.startAt ?? 0, 74, accuracy: 0.01)
+        await advance(60_000, step: 50)
+        XCTAssertEqual(engine.index, 0, "mixed out at the old end")
+        await advance(14_000, step: 50)
+        XCTAssertEqual(engine.index, 1)
     }
 
     func testEndOfQueueEnds() async {
