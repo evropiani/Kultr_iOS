@@ -91,6 +91,8 @@ final class AVDeck: NSObject, Deck {
     private var rate: Float = 1
     /** Exact lengths measured from the audio files, by queue item uid (see [measure]). */
     private var measuredMs: [Int64: Int64] = [:]
+    /** Items played from a file with exact timing, so their length and position are exact too. */
+    private var preciseUids: Set<Int64> = []
 
     init(name: String, sources: DeckSources, eq: EqState) {
         self.name = name
@@ -157,7 +159,8 @@ final class AVDeck: NSObject, Deck {
     }
 
     var durationIsExact: Bool {
-        currentPlayerItem != nil && item.map { measuredMs[$0.uid] != nil } == true
+        guard currentPlayerItem != nil, let uid = item?.uid else { return false }
+        return measuredMs[uid] != nil || (preciseUids.contains(uid) && durationMs > 0)
     }
 
     var bufferedPositionMs: Int64 {
@@ -287,6 +290,7 @@ final class AVDeck: NSObject, Deck {
             return
         }
         measuredMs = [:]
+        preciseUids = []
         measure(source, for: item)
         prepare(source, for: item, token: token)
     }
@@ -294,16 +298,14 @@ final class AVDeck: NSObject, Deck {
     // ---------------------------------------------------------- length --
 
     /**
-     * Measures the real length of [queued]'s audio from its file: at once for
-     * a file on the phone, else once the stream has fully arrived in the
-     * cache. AVPlayer only estimates the length of some files (FLAC and MP3
-     * among them) from their first seconds, which can come up well short:
-     * the end time showed 3:02 for a song that played on past 3:20.
+     * Makes sure [queued]'s length is exact. A file on the phone is opened
+     * with exact timing (see [makePlayerItem]), so its player already knows;
+     * a stream is measured from the cache once it has fully arrived.
      */
     private func measure(_ source: DeckSource, for queued: QueueItem) {
         switch source {
-        case .file(let url, let mime):
-            measure(url, mime: mime, for: queued.uid)
+        case .file:
+            preciseUids.insert(queued.uid)
         case .stream(let streaming, _):
             let mime = queued.song.contentType
             let uid = queued.uid
@@ -371,11 +373,17 @@ final class AVDeck: NSObject, Deck {
             let item = AVPlayerItem(url: url)
             return (item, nil)
         case .file(let url, let mime):
+            // Exact timing: without it AVFoundation guesses where a time is in
+            // a FLAC (or VBR MP3) file from its average bitrate. Every jump
+            // (a seek, InjeKt's intro skip, resuming a song) then landed some
+            // seconds early while the clock showed the time asked for, so the
+            // clock ran past the end time with the song still playing. For a
+            // file on the phone the extra reading takes a moment at most.
+            var options: [String: Any] = [AVURLAssetPreferPreciseDurationAndTimingKey: true]
             if let mime, !Self.knownExtensions.contains(url.pathExtension.lowercased()) {
-                asset = AVURLAsset(url: url, options: [AVURLAssetOverrideMIMETypeKey: mime])
-            } else {
-                asset = AVURLAsset(url: url)
+                options[AVURLAssetOverrideMIMETypeKey] = mime
             }
+            asset = AVURLAsset(url: url, options: options)
         case .stream(let streaming, _):
             asset = streaming.asset
             resource = streaming
@@ -602,6 +610,7 @@ final class AVDeck: NSObject, Deck {
         following = nil
         item = next
         measuredMs = measuredMs.filter { $0.key == next.uid }
+        preciseUids = preciseUids.filter { $0 == next.uid }
         ended = false
         player.actionAtItemEnd = .pause
         listener?.onAutoAdvanced(self, item: next)

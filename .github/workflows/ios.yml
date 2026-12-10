@@ -42,7 +42,7 @@ jobs:
       - name: Core tests
         id: tests
         continue-on-error: true
-        run: swift test --package-path KultrCore 2>&1 | tee tests.log | grep -E "error:|failed|passed|Executed" ; exit ${PIPESTATUS[0]}
+        run: swift test --package-path KultrCore 2>&1 | tee tests.log | grep -E "error:|failed|passed|Executed|Jump to" ; exit ${PIPESTATUS[0]}
         shell: bash
 
       - name: Build (simulator, debug)

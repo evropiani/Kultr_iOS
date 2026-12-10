@@ -4,6 +4,38 @@
 let UPDATE_LOG_JSON = ####"""
 [
  {
+  "version": "2.3.2",
+  "date": "2026-12-10",
+  "sections": [
+   {
+    "title": "What's fixed",
+    "lines": [
+     {
+      "kind": "bullet",
+      "text": "**The clock is right after a jump.** Kultr opened your downloaded songs without asking iOS for exact timing. iOS then guessed where a moment sits in a FLAC file from its average bitrate, and every jump landed early in the song: dragging the dot, InjeKt skipping a song's intro, and picking a song up where you left it. The clock still showed the time asked for, so it ran ahead of the music and passed the end time while the song played on for another 15 to 20 seconds. Downloaded songs and songs in the stream cache now open with exact timing, so the clock, the end time and the music agree."
+     },
+     {
+      "kind": "bullet",
+      "text": "**InjeKt mixes on time.** Its mix-out point and beat matching follow the same clock, so they now land where they're meant to."
+     },
+     {
+      "kind": "bullet",
+      "text": "**2.3.1 got the cause wrong.** The end time was the song's real length all along; the clock was what was off. 2.3.1's length checks stay in, since they keep the end time right if the player ever misjudges a length."
+     }
+    ]
+   },
+   {
+    "title": "Good to know",
+    "lines": [
+     {
+      "kind": "bullet",
+      "text": "A song that streams without being downloaded still gets iOS's guess when you jump in it the first time, because exact timing there would make every song slower to start. From its next play it comes from the stream cache and is exact."
+     }
+    ]
+   }
+  ]
+ },
+ {
   "version": "2.3.1",
   "date": "2026-12-10",
   "sections": [
