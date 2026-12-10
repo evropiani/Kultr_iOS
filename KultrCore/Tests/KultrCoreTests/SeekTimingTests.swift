@@ -47,8 +47,8 @@ final class SeekTimingTests: XCTestCase {
         return url
     }
 
-    /** The second that reading [url] from [seconds] actually starts in. */
-    private func landing(_ url: URL, at seconds: Double, precise: Bool) async throws -> Int {
+    /** The second that reading [url] from [seconds] actually starts in; nil when nothing is there (past the end). */
+    private func landing(_ url: URL, at seconds: Double, precise: Bool) async throws -> Int? {
         let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: precise])
         let track = try await asset.loadTracks(withMediaType: .audio)[0]
         let reader = try AVAssetReader(asset: asset)
@@ -60,8 +60,8 @@ final class SeekTimingTests: XCTestCase {
         reader.add(output)
         XCTAssertTrue(reader.startReading())
         guard let sample = output.copyNextSampleBuffer(), let block = CMSampleBufferGetDataBuffer(sample) else {
-            XCTFail("nothing decoded")
-            return -1
+            reader.cancelReading()
+            return nil
         }
         var bytes = [Int16](repeating: 0, count: 2)
         _ = bytes.withUnsafeMutableBytes { CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: 4, destination: $0.baseAddress!) }
@@ -76,7 +76,8 @@ final class SeekTimingTests: XCTestCase {
         for target in [30.5, 150.5, 190.5] {
             let guessed = try await landing(url, at: target, precise: false)
             let exact = try await landing(url, at: target, precise: true)
-            print("Jump to \(target) s: lands in second \(guessed) without exact timing, \(exact) with it")
+            func shown(_ second: Int?) -> String { second.map { "second \($0)" } ?? "nothing (past the end)" }
+            print("Jump to \(target) s: lands in \(shown(guessed)) without exact timing, \(shown(exact)) with it")
             XCTAssertEqual(exact, Int(target), "with exact timing")
         }
     }
