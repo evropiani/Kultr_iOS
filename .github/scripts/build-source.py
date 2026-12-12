@@ -56,6 +56,10 @@ APPS = [
     {"repo": "Klean", "name": "Klean", "bundle": "com.evropiani.klean", "details": ".github/source/klean.json", "category": "photo-video"},
 ]
 
+# Shown on the source's About page in AltStore (and SideStore 0.6 and later), in
+# this order. Without this list AltStore features the first five apps.
+FEATURED = ["app.kultr.ios", "app.kinema.ios"]
+
 KEEP_VERSIONS = 10
 APP_ORDER = ["name", "bundleIdentifier", "developerName", "subtitle", "localizedDescription", "iconURL",
              "tintColor", "category", "screenshots", "screenshotURLs", "versions", "appPermissions"]
@@ -254,7 +258,12 @@ def main():
             cache = json.load(f)
 
     source = dict(SOURCE)
-    source["apps"] = [a for a in (build_app(app, old_apps, cache) for app in APPS) if a]
+    apps = [a for a in (build_app(app, old_apps, cache) for app in APPS) if a]
+    listed = {a["bundleIdentifier"] for a in apps}
+    featured = [bundle for bundle in FEATURED if bundle in listed]
+    if featured:
+        source["featuredApps"] = featured
+    source["apps"] = apps
     source["news"] = old.get("news", [])
     text = json.dumps(source, indent=2, ensure_ascii=False) + "\n"
 
@@ -269,6 +278,7 @@ def main():
     for app in source["apps"]:
         older = ", ".join(v["version"] for v in app["versions"][1:]) or "none"
         print(f"{app['name']} {app['version']} ({app['bundleIdentifier']}); older versions: {older}")
+    print(f"Featured: {', '.join(featured) or 'the first five (none listed)'}")
     print(f"News items kept: {len(source['news'])}")
     if text == old_text:
         print("The source is already up to date.")
