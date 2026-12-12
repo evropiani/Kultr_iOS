@@ -39,8 +39,8 @@ OWNER = "evropiani"
 SOURCE = {
     "name": "evropiani",
     "identifier": "app.evropiani.source",
-    "subtitle": "Kultr and its sibling apps for iPhone and iPad.",
-    "description": "Apps by evropiani",
+    "subtitle": "Apps by evropiani",
+    "description": "Free and open-source apps by evropiani: Kultr, Kinema, KTube, KultrDL, KSocial and Klean. New versions show up here on their own, a few minutes after each release.",
     "iconURL": "https://avatars.githubusercontent.com/u/298600384?s=400&u=656eb8517fd11a6963f6468a6d8c8eaaf5a2a95a&v=4",
     "website": "https://kultr.cc",
     "tintColor": "#C2410C",
