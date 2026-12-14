@@ -21,6 +21,9 @@ Environment:
   SOURCE_FILE   the source's file name in the gist
   CACHE_FILE    optional: what was read from each .ipa, kept between runs
   OUTPUT        optional: also write the source to this file
+  WEBSITE_TOKEN optional: may start the website's deploy (Actions write on
+                evropiani/Website). The website serves a copy of the source,
+                so after the gist changes its deploy is started at once.
 """
 
 import json
@@ -30,6 +33,7 @@ import re
 import struct
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 import zipfile
@@ -289,7 +293,23 @@ def main():
     request(f"https://api.github.com/gists/{gist_id}", gist_token, method="PATCH",
             body={"files": {file_name: {"content": text}}})
     print(f"Updated {file_name} in gist {gist_id}.")
+    update_website()
     return 0
+
+
+def update_website():
+    """Starts the website's deploy, which copies the gist to its apps.json."""
+    token = os.environ.get("WEBSITE_TOKEN", "")
+    if not token:
+        print("No WEBSITE_TOKEN; the website's copy follows on its own timer.")
+        return
+    time.sleep(20)  # let the gist's raw file catch up first
+    try:
+        request(f"https://api.github.com/repos/{OWNER}/Website/actions/workflows/pages.yml/dispatches",
+                token, method="POST", body={"ref": "main"})
+        print("Started the website's deploy, so its copy of the source follows.")
+    except urllib.error.HTTPError as error:
+        print(f"::warning::Could not start the website's deploy (HTTP {error.code}); its timer will catch up.")
 
 
 if __name__ == "__main__":
