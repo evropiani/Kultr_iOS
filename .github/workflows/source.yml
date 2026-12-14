@@ -45,6 +45,8 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
           WEBSITE_TOKEN: ${{ secrets.WEBSITE_TOKEN }}
+          # Run by hand: also bring the website's copy in line.
+          WEBSITE_ALWAYS: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
           GIST_ID: ${{ vars.SOURCE_GIST_ID || '6e3a3c18525a228d03924674430c4d48' }}
           SOURCE_FILE: evropiani.json
           CACHE_FILE: .source-cache/ipa.json

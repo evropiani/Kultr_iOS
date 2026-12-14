@@ -24,6 +24,8 @@ Environment:
   WEBSITE_TOKEN optional: may start the website's deploy (Actions write on
                 evropiani/Website). The website serves a copy of the source,
                 so after the gist changes its deploy is started at once.
+  WEBSITE_ALWAYS optional: start the website's deploy even when the gist
+                didn't change (a run by hand brings both in line)
 """
 
 import json
@@ -286,6 +288,8 @@ def main():
     print(f"News items kept: {len(source['news'])}")
     if text == old_text:
         print("The source is already up to date.")
+        if os.environ.get("WEBSITE_ALWAYS"):
+            update_website(wait=False)
         return 0
     if not (gist_id and gist_token):
         print("No GIST_TOKEN or gist id; the gist is not written.")
@@ -297,13 +301,14 @@ def main():
     return 0
 
 
-def update_website():
+def update_website(wait=True):
     """Starts the website's deploy, which copies the gist to its apps.json."""
     token = os.environ.get("WEBSITE_TOKEN", "")
     if not token:
         print("No WEBSITE_TOKEN; the website's copy follows on its own timer.")
         return
-    time.sleep(20)  # let the gist's raw file catch up first
+    if wait:
+        time.sleep(20)  # let the gist's raw file catch up first
     try:
         request(f"https://api.github.com/repos/{OWNER}/Website/actions/workflows/pages.yml/dispatches",
                 token, method="POST", body={"ref": "main"})
