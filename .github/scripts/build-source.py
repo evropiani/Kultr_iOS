@@ -52,6 +52,34 @@ SOURCE = {
     "tintColor": "#C2410C",
 }
 
+# FlareStore's own part of the source ("expanded", format 2; AltStore and
+# SideStore skip it): the colours of the source's pages there, and the round
+# link buttons under its address. FlareStore takes the accent from here, not
+# from tintColor, so the two can differ: AltStore and SideStore draw tintColor
+# on white in light mode. A button's icon is an SF Symbol name or a picture's
+# address; FlareStore caches pictures by address, so a new picture gets a new
+# file name (docs/source/ in Kultr_iOS).
+EXPANDED = {
+    "formatVersion": 2,
+    "theme": {
+        "appearance": "dark",
+        "background": "#000000",
+        "surface": "#0C0C0C",
+        "elevated": "#161616",
+        "accent": "#E8590C",
+        "secondaryAccent": "#FF7A3D",
+        "border": "#FF7A3D",
+        "borderOpacity": 0.36,
+        "grid": False,
+    },
+    "buttons": [
+        {"title": "Website", "url": "https://evropiani.com", "icon": "globe", "color": "#FF7A3D"},
+        {"title": "Discord", "url": "https://discord.com/users/319246364246540288",
+         "icon": "https://raw.githubusercontent.com/evropiani/Kultr_iOS/main/docs/source/discord-ember.png",
+         "color": "#FF7A3D"},
+    ],
+}
+
 # The apps, in the order the source lists them.
 APPS = [
     {"repo": "Kultr_iOS", "name": "Kultr", "bundle": "app.kultr.ios", "details": ".github/source/kultr.json", "category": "entertainment"},
@@ -271,7 +299,8 @@ def main():
         source["featuredApps"] = featured
     source["apps"] = apps
     source["news"] = old.get("news", [])
-    text = json.dumps(source, indent=2, ensure_ascii=False) + "\n"
+    source["expanded"] = EXPANDED
+    text =json.dumps(source, indent=2, ensure_ascii=False) + "\n"
 
     if cache_file:
         os.makedirs(os.path.dirname(cache_file) or ".", exist_ok=True)
@@ -286,6 +315,9 @@ def main():
         print(f"{app['name']} {app['version']} ({app['bundleIdentifier']}); older versions: {older}")
     print(f"Featured: {', '.join(featured) or 'the first five (none listed)'}")
     print(f"News items kept: {len(source['news'])}")
+    theme = EXPANDED["theme"]
+    print(f"FlareStore: {theme['appearance']} on {theme['background']}, accent {theme['accent']}, "
+          f"buttons: {', '.join(b['title'] for b in EXPANDED['buttons'])}")
     if text == old_text:
         print("The source is already up to date.")
         if os.environ.get("WEBSITE_ALWAYS"):
