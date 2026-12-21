@@ -4,6 +4,63 @@
 let UPDATE_LOG_JSON = ####"""
 [
  {
+  "version": "2.4.0",
+  "date": "2026-12-21",
+  "sections": [
+   {
+    "title": "",
+    "lines": [
+     {
+      "kind": "text",
+      "text": "Kultr on your iPhone and Kultr on your computer now work together."
+     }
+    ]
+   },
+   {
+    "title": "New",
+    "lines": [
+     {
+      "kind": "bullet",
+      "text": "**Play on device.** Tap the devices button in the player, pick another device that has Kultr open, and the music carries on there from the same spot with the same queue. Your iPhone is its remote control: play, pause, skip, seek, volume, the queue, or start something else. \"This iPhone\" brings the music back."
+     },
+     {
+      "kind": "bullet",
+      "text": "**The other way too.** Your computer or a browser can control this iPhone while Kultr is open or playing here."
+     },
+     {
+      "kind": "bullet",
+      "text": "**Turned on by you.** It is off until you switch it on, once on each device: in the player's devices button or Settings → Play on device. Devices signed in to the same Navidrome account find each other. All others pair with a code. Each new device has to be allowed once, and you can remove it again."
+     },
+     {
+      "kind": "bullet",
+      "text": "**Private.** What your devices say to each other is encrypted, and your music and your server's password never go through Kultr's messenger. It runs at Cloudflare and only sees that devices connect, when, and from which internet address."
+     }
+    ]
+   },
+   {
+    "title": "Good to know",
+    "lines": [
+     {
+      "kind": "bullet",
+      "text": "Works with [Kultr on the web](https://web.kultr.cc), Kultr 1.18 for Windows and Linux, and Kultr 2.5 for Android."
+     },
+     {
+      "kind": "bullet",
+      "text": "iOS puts Kultr to sleep soon after the music stops in the background. Open it again and your other devices find it."
+     },
+     {
+      "kind": "bullet",
+      "text": "Music that plays on another device has no controls on the iPhone's Lock Screen."
+     },
+     {
+      "kind": "bullet",
+      "text": "Songs that are only on this iPhone play on another device only if it has them too."
+     }
+    ]
+   }
+  ]
+ },
+ {
   "version": "2.3.3",
   "date": "2026-12-21",
   "sections": [

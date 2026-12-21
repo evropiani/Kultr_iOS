@@ -33,6 +33,9 @@ struct PlayerUiState: Equatable {
     var repeatMode: RepeatMode = .off
     var durationMs: Int64 = 0
 
+    /** Playing, or about to: what the play button shows as a pause. */
+    var isActive: Bool { playWhenReady && !ended }
+
     var upNext: [QueueEntry] { index < 0 ? queue : Array(queue.dropFirst(index + 1)) }
 }
 
@@ -128,13 +131,24 @@ private final class ListeningTracker {
 @MainActor
 @Observable
 final class PlayerController: EngineHost {
+    /** What the screens show: this iPhone's player, or that of the device it is the remote control for. */
     private(set) var state = PlayerUiState()
+    /** What this iPhone itself is doing, also while [state] shows another device. */
+    @ObservationIgnored private(set) var ownState = PlayerUiState()
+    /** Kultr's own volume, 0 to 100, on top of the iPhone's. Full again whenever Kultr starts. */
+    private(set) var volume = 100.0
+    /** Where the queue came from, when another device handed it over. */
+    @ObservationIgnored var source = ""
+    /** The other device's player, while this iPhone is its remote control. */
+    @ObservationIgnored private weak var remote: RemotePlayer?
     private(set) var transition = TransitionInfo()
     private(set) var sleepTimer: SleepTimer?
     /** In a sleep timer's last 15 minutes: Karousel's picks go calmest first. */
     @ObservationIgnored private var windingDown = false
     /** The station playing: Karousel keeps to its rules instead of looking for similar music. */
     private(set) var station: Station?
+    /** The same for the screens: none while they show another device. */
+    var stationShown: Station? { graph.devices.controlling == nil ? station : nil }
     @ObservationIgnored private var stationPool: [(Song, TrackAnalysis?)] = []
 
     @ObservationIgnored private unowned let graph: AppGraph
@@ -295,6 +309,13 @@ final class PlayerController: EngineHost {
             durationMs: engine.durationMs
         )
         if next.durationMs <= 0 { next.durationMs = Int64(current?.duration ?? 0) * 1000 }
+        ownState = next
+        defer { graph.devices.playerChanged() }
+        // The screens belong to the other device for now.
+        if remote != nil {
+            scheduleWidgetUpdate()
+            return
+        }
         if next != state { state = next }
         let info = TransitionInfo(upcoming: engine.currentPlan, active: engine.activeTransition, fromSongId: current?.id)
         if info != transition { transition = info }
@@ -315,12 +336,14 @@ final class PlayerController: EngineHost {
         Task { @MainActor [weak self] in
             guard let self else { return }
             self.widgetUpdatePending = false
-            let url = self.widgetCover(self.state.current?.artworkId, 400)
+            // Always this iPhone's own music, also as the remote control for another device.
+            let own = self.ownState
+            let url = self.widgetCover(own.current?.artworkId, 400)
             var queueArt: [String: URL] = [:]
-            for entry in self.state.upNext.prefix(WidgetBridge.upNextLimit) {
+            for entry in own.upNext.prefix(WidgetBridge.upNextLimit) {
                 if let cover = self.widgetCover(entry.song.artworkId, 96) { queueArt[entry.song.id] = cover }
             }
-            WidgetBridge.shared.update(self.state, positionMs: self.engine.positionMs, artworkURL: url, queueArtworkURLs: queueArt)
+            WidgetBridge.shared.update(own, positionMs: self.engine.positionMs, artworkURL: url, queueArtworkURLs: queueArt)
             if self.restoring {
                 self.restoring = false
                 UserDefaults.standard.removeObject(forKey: Self.restoringKey)
@@ -342,7 +365,70 @@ final class PlayerController: EngineHost {
 
     /** Current position; read it on a timer, it is not part of [state]. */
     func positionMs() -> Int64 {
-        engine?.positionMs ?? 0
+        remote?.positionMs() ?? ownPositionMs
+    }
+
+    var ownPositionMs: Int64 { engine?.positionMs ?? 0 }
+
+    // --------------------------------------------------- other devices --
+
+    /**
+     * From now on the screens show `player` and the buttons go to it; this
+     * iPhone's own music pauses and waits, queue and place included. Nil
+     * brings it back.
+     */
+    func control(_ player: RemotePlayer?) {
+        if player != nil && remote == nil { setPlaying(false) }
+        remote = player
+        if player == nil {
+            state = ownState
+            publish()
+        } else {
+            transition = TransitionInfo()
+            // The Lock Screen's buttons would only reach this iPhone's own music.
+            nowPlayingSent = nil
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+            MPNowPlayingInfoCenter.default().playbackState = .stopped
+        }
+    }
+
+    /** What the other device plays. */
+    func show(_ theirs: PlayerUiState) {
+        guard remote != nil, theirs != state else { return }
+        state = theirs
+    }
+
+    /** A queue from another device as it is: order, place and all. */
+    func takeOver(_ songs: [Song], karousel: [Bool], index: Int, positionMs: Int64, play: Bool, source: String, repeats: RepeatMode) {
+        guard !songs.isEmpty else { return }
+        station = nil
+        self.source = source
+        if !play { setPlaying(false) }
+        if engine.shuffle { engine.setShuffle(false) }
+        engine.setRepeat(repeats)
+        let items = zip(songs, karousel).map { engine.newItem($0.0, karousel: $0.1) }
+        engine.setQueue(items, startIndex: min(max(0, index), items.count - 1), startPositionMs: positionMs)
+        guard play else { return }
+        engine.prepare()
+        setPlaying(true)
+    }
+
+    /** Waits until music that was just started is heard. False when it isn't after a while. */
+    func settled() async -> Bool {
+        for _ in 0..<200 {
+            if !engine.playWhenReady || engine.queue.isEmpty { return false }
+            if engine.status == .ready { return true }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        return false
+    }
+
+    func setVolume(_ percent: Double) {
+        volume = min(100, max(0, percent))
+        // Ears hear steps, not amplitudes: half way down the slider sounds like half.
+        let share = volume / 100
+        decks.forEach { $0.setMaster(Float(share * share)) }
+        graph.devices.playerChanged()
     }
 
     // ---------------------------------------------------------- ticking --
@@ -386,7 +472,7 @@ final class PlayerController: EngineHost {
             PlaybackLog.note("Sleep timer finished: pausing")
             sleepTimer = nil
             windingDown = false
-            pause()
+            setPlaying(false)
             graph.messages.show("Sleep timer finished. Good night.")
         }
         if engine.playWhenReady && now - lastSavedAt > 10_000 {
@@ -568,6 +654,10 @@ final class PlayerController: EngineHost {
     }
 
     func play(_ songs: [Song], startIndex: Int = 0, shuffle: Bool = false) {
+        if let remote {
+            if !songs.isEmpty { remote.start(songs, index: min(max(0, startIndex), songs.count - 1), source: "") }
+            return
+        }
         startQueue(songs, startIndex: startIndex, shuffle: shuffle, karousel: false)
     }
 
@@ -575,6 +665,7 @@ final class PlayerController: EngineHost {
     private func startQueue(_ songs: [Song], startIndex: Int = 0, shuffle: Bool = false, karousel: Bool) {
         guard !songs.isEmpty else { return }
         station = nil
+        source = ""
         if engine.shuffle != shuffle { engine.setShuffle(shuffle) }
         engine.setQueue(engine.newItems(songs, karousel: karousel), startIndex: min(max(0, startIndex), songs.count - 1), startPositionMs: 0)
         engine.prepare()
@@ -582,17 +673,19 @@ final class PlayerController: EngineHost {
     }
 
     func playNext(_ songs: [Song]) {
-        add(songs, at: engine.index + 1, songs.count == 1 ? "“\(songs[0].title)” plays next" : "\(songs.count) tracks play next")
+        add(songs, at: engine.index + 1, next: true, songs.count == 1 ? "“\(songs[0].title)” plays next" : "\(songs.count) tracks play next")
     }
 
     func enqueue(_ songs: [Song]) {
-        add(songs, at: engine.queue.count, songs.count == 1 ? "Added “\(songs[0].title)” to the queue" : "Added \(songs.count) tracks to the queue")
+        add(songs, at: engine.queue.count, next: false, songs.count == 1 ? "Added “\(songs[0].title)” to the queue" : "Added \(songs.count) tracks to the queue")
     }
 
     /** Into the queue at [index]; into an empty queue, playing. */
-    private func add(_ songs: [Song], at index: Int, _ message: String) {
+    private func add(_ songs: [Song], at index: Int, next: Bool, _ message: String) {
         guard !songs.isEmpty else { return }
-        if engine.queue.isEmpty {
+        if let remote {
+            remote.add(songs, next: next)
+        } else if engine.queue.isEmpty {
             play(songs)
         } else {
             engine.addItems(at: index, engine.newItems(songs))
@@ -601,7 +694,9 @@ final class PlayerController: EngineHost {
     }
 
     func toggle() {
-        if engine.queue.isEmpty {
+        if let remote {
+            remote.toggle()
+        } else if engine.queue.isEmpty {
             resume()
         } else if engine.status == .ended {
             engine.seekTo(0, positionMs: 0, manual: false)
@@ -612,7 +707,7 @@ final class PlayerController: EngineHost {
             activateSession()
             engine.revive()
         } else if engine.playWhenReady {
-            pause()
+            setPlaying(false)
         } else {
             engine.prepare()
             setPlaying(true)
@@ -624,6 +719,10 @@ final class PlayerController: EngineHost {
      * Control Center), pick up the last queue where it stopped.
      */
     func resume() {
+        if let remote {
+            remote.resume()
+            return
+        }
         if engine.queue.isEmpty && !loadSavedSession() { return }
         engine.prepare()
         if engine.playWhenReady {
@@ -636,10 +735,14 @@ final class PlayerController: EngineHost {
     }
 
     func pause() {
-        setPlaying(false)
+        if let remote { remote.pause() } else { setPlaying(false) }
     }
 
     func next() {
+        if let remote {
+            remote.next()
+            return
+        }
         guard !engine.queue.isEmpty else { return }
         if engine.index + 1 < engine.queue.count {
             engine.seekTo(engine.index + 1, positionMs: 0)
@@ -651,6 +754,11 @@ final class PlayerController: EngineHost {
     /** Fade into the next track now, over the whole crossfade, instead of skipping. False when there is no next track. */
     @discardableResult
     func mixNow() -> Bool {
+        if let remote {
+            guard state.index + 1 < state.queue.count || state.repeatMode == .all else { return false }
+            remote.mix()
+            return true
+        }
         let hasNext = engine.index + 1 < engine.queue.count || (engine.repeatMode == .all && !engine.queue.isEmpty)
         guard hasNext else { return false }
         engine.mixNow()
@@ -658,6 +766,10 @@ final class PlayerController: EngineHost {
     }
 
     func previous() {
+        if let remote {
+            remote.previous()
+            return
+        }
         guard !engine.queue.isEmpty else { return }
         let hasPrevious = engine.index > 0 || engine.repeatMode == .all
         if engine.positionMs <= 3_000 && hasPrevious {
@@ -668,30 +780,38 @@ final class PlayerController: EngineHost {
     }
 
     func seekTo(_ positionMs: Int64) {
-        engine.seekTo(engine.index, positionMs: positionMs)
+        if let remote { remote.seek(positionMs) } else { engine.seekTo(engine.index, positionMs: positionMs) }
     }
 
     func jumpTo(_ index: Int) {
+        if let remote {
+            remote.jump(index)
+            return
+        }
         engine.seekTo(index, positionMs: 0)
         setPlaying(true)
     }
 
     func move(_ from: Int, _ to: Int) {
-        engine.moveRange(from, from + 1, newIndex: to)
+        if let remote { remote.move(from, to) } else { engine.moveRange(from, from + 1, newIndex: to) }
     }
 
     func remove(_ index: Int) {
-        engine.removeRange(index, index + 1)
+        if let remote { remote.remove(index) } else { engine.removeRange(index, index + 1) }
     }
 
     /** Drop everything after the current track. */
     func clearUpcoming() {
+        if let remote {
+            remote.clearUpcoming()
+            return
+        }
         let start = engine.index + 1
         if start < engine.queue.count { engine.removeRange(start, engine.queue.count) }
     }
 
     var shuffleMode: ShuffleMode {
-        if graph.settings.current.karousel { return .karousel }
+        if state.karousel { return .karousel }
         return state.shuffle ? .shuffle : .off
     }
 
@@ -701,6 +821,7 @@ final class PlayerController: EngineHost {
      */
     @discardableResult
     func cycleShuffle() -> ShuffleMode {
+        if let remote { return remote.cycleShuffle() }
         let next: ShuffleMode
         switch shuffleMode {
         case .off: next = .shuffle
@@ -721,6 +842,10 @@ final class PlayerController: EngineHost {
     }
 
     func cycleRepeat() {
+        if let remote {
+            remote.cycleRepeat()
+            return
+        }
         switch engine.repeatMode {
         case .off: engine.setRepeat(.all)
         case .all: engine.setRepeat(.one)
@@ -728,9 +853,10 @@ final class PlayerController: EngineHost {
         }
     }
 
+    /** This iPhone's own music, whatever the screens show. */
     func stop() {
         station = nil
-        pause()
+        setPlaying(false)
         engine.removeRange(0, engine.queue.count)
     }
 
@@ -745,6 +871,13 @@ final class PlayerController: EngineHost {
             return false
         }
         stationPool = pool
+        if let remote {
+            // A station lives here; the other device gets a good stretch of it.
+            let mix = await stationNext(after: first.0, queued: [first.0.id], count: 40, known: first.1)
+            remote.start([first.0] + mix, index: 0, source: station.name)
+            graph.messages.show("Station: \(station.name)")
+            return true
+        }
         let picks = await stationNext(after: first.0, queued: [first.0.id], count: 4, known: first.1)
         startQueue([first.0] + picks, karousel: true)
         self.station = station
@@ -759,7 +892,7 @@ final class PlayerController: EngineHost {
      * the new one's picks come next, and Kultr mixes into them right away.
      */
     func switchStation(_ station: Station) async {
-        guard self.station != nil, let current = engine.currentItem else {
+        guard remote == nil, self.station != nil, let current = engine.currentItem else {
             await playStation(station)
             return
         }
@@ -816,6 +949,7 @@ final class PlayerController: EngineHost {
     // ------------------------------------------------------ sleep timer --
 
     func setSleepTimer(minutes: Int) {
+        guard remote == nil else { return }
         engine.pauseAtEndOfTrack = false
         sleepTimer = SleepTimer(endsAt: Date().addingTimeInterval(Double(minutes) * 60), endOfTrack: false)
         windingDown = false
@@ -824,6 +958,7 @@ final class PlayerController: EngineHost {
     }
 
     func sleepAtEndOfTrack() {
+        guard remote == nil else { return }
         sleepTimer = SleepTimer(endsAt: nil, endOfTrack: true)
         engine.pauseAtEndOfTrack = true
     }
@@ -954,41 +1089,52 @@ final class PlayerController: EngineHost {
         guard AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable else { return }
         if engine.playWhenReady {
             PlaybackLog.note("Headphones or speaker gone: pausing")
-            pause()
+            setPlaying(false)
         }
     }
 
     // --------------------------------------------------- lock screen etc --
 
+    /**
+     * For buttons outside Kultr (the widget, headphones, Control Center):
+     * with Kultr on screen they do what its own buttons do. Otherwise they
+     * mean this iPhone's music, since iOS may not let Kultr reach the other
+     * device from the background.
+     */
+    func fromOutside() -> PlayerController? {
+        if remote != nil && UIApplication.shared.applicationState != .active { graph.devices.letGo() }
+        return self
+    }
+
     private func configureRemoteCommands() {
         let center = MPRemoteCommandCenter.shared()
         center.playCommand.addTarget { [weak self] _ in
             PlaybackLog.note("Play from the Lock Screen, Control Center or headphones")
-            MainActor.assumeIsolated { self?.resume() }
+            MainActor.assumeIsolated { self?.fromOutside()?.resume() }
             return .success
         }
         center.pauseCommand.addTarget { [weak self] _ in
             PlaybackLog.note("Pause from the Lock Screen, Control Center or headphones")
-            MainActor.assumeIsolated { self?.pause() }
+            MainActor.assumeIsolated { self?.fromOutside()?.pause() }
             return .success
         }
         center.togglePlayPauseCommand.addTarget { [weak self] _ in
             PlaybackLog.note("Play/pause from the Lock Screen, Control Center or headphones")
-            MainActor.assumeIsolated { self?.toggle() }
+            MainActor.assumeIsolated { self?.fromOutside()?.toggle() }
             return .success
         }
         center.nextTrackCommand.addTarget { [weak self] _ in
-            MainActor.assumeIsolated { self?.next() }
+            MainActor.assumeIsolated { self?.fromOutside()?.next() }
             return .success
         }
         center.previousTrackCommand.addTarget { [weak self] _ in
-            MainActor.assumeIsolated { self?.previous() }
+            MainActor.assumeIsolated { self?.fromOutside()?.previous() }
             return .success
         }
         center.changePlaybackPositionCommand.addTarget { [weak self] event in
             guard let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
             let ms = Int64(event.positionTime * 1000)
-            MainActor.assumeIsolated { self?.seekTo(ms) }
+            MainActor.assumeIsolated { self?.fromOutside()?.seekTo(ms) }
             return .success
         }
         // Like, shuffle and repeat, wherever iOS offers them: CarPlay, Apple
@@ -1003,7 +1149,7 @@ final class PlayerController: EngineHost {
         center.changeShuffleModeCommand.addTarget { [weak self] event in
             guard let event = event as? MPChangeShuffleModeCommandEvent else { return .commandFailed }
             let on = event.shuffleType != .off
-            MainActor.assumeIsolated { self?.setShuffleFromRemote(on) }
+            MainActor.assumeIsolated { self?.fromOutside()?.setShuffleFromRemote(on) }
             return .success
         }
         center.changeRepeatModeCommand.addTarget { [weak self] event in
@@ -1014,7 +1160,7 @@ final class PlayerController: EngineHost {
             case .all: mode = .all
             default: mode = .off
             }
-            MainActor.assumeIsolated { self?.setRepeatFromRemote(mode) }
+            MainActor.assumeIsolated { self?.fromOutside()?.setRepeatFromRemote(mode) }
             return .success
         }
     }
@@ -1058,6 +1204,7 @@ final class PlayerController: EngineHost {
     private static let lockScreenCoverPixels = 1600
 
     private func updateNowPlaying() {
+        guard remote == nil else { return }
         let center = MPNowPlayingInfoCenter.default()
         guard let song = state.current else {
             if nowPlayingSent != nil || center.nowPlayingInfo != nil {

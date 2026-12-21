@@ -1,0 +1,173 @@
+import CommonCrypto
+import CryptoKit
+import Foundation
+
+/**
+ * The locks behind Play on device. Everything the devices tell each other is
+ * encrypted here before the messenger gets it, with keys it never sees. The
+ * same in Kultr on the web and for Android: docs/PLAY-ON-DEVICE.md in the
+ * Kultr repository has the details, ConnectTests the values all of them have
+ * to arrive at.
+ */
+enum ConnectCrypto {
+    static func randomBytes(_ count: Int) -> Data {
+        // CryptoKit's keys come from the system's secure random source.
+        var bytes = Data()
+        while bytes.count < count {
+            bytes.append(SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) })
+        }
+        return Data(bytes.prefix(count))
+    }
+
+    static func base64url(_ data: Data) -> String {
+        data.base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+
+    static func bytes(base64url text: String) -> Data? {
+        var padded = text.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        while padded.count % 4 != 0 { padded += "=" }
+        return Data(base64Encoded: padded)
+    }
+
+    static func hkdf(_ secret: Data, info: String, salt: Data = Data()) -> SymmetricKey {
+        HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: secret), salt: salt, info: Data(info.utf8), outputByteCount: 32)
+    }
+
+    /** The room a group meets in, worked out from its secret. */
+    static func room(of secret: Data) -> String {
+        base64url(hkdf(secret, info: "kultr/room/1").withUnsafeBytes { Data($0) })
+    }
+
+    /** A new name for one connection: what was said to an old one is void. */
+    static func newSession() -> String { base64url(randomBytes(9)) }
+
+    fileprivate static func encrypt(_ value: Data, key: SymmetricKey, context: String, nonce: Data?) throws -> Data {
+        let iv = try nonce.map { try AES.GCM.Nonce(data: $0) } ?? AES.GCM.Nonce()
+        let sealed = try AES.GCM.seal(value, using: key, nonce: iv, authenticating: Data(context.utf8))
+        return Data(iv) + sealed.ciphertext + sealed.tag
+    }
+
+    fileprivate static func decrypt(_ value: Data, key: SymmetricKey, context: String) throws -> Data {
+        try AES.GCM.open(try AES.GCM.SealedBox(combined: value), using: key, authenticating: Data(context.utf8))
+    }
+
+    // ------------------------------------------------- letting one in --
+
+    /** The key two devices share: `asker` and `giver` are their public halves, in that order on both sides. */
+    private static func sharedKey(_ mine: P256.KeyAgreement.PrivateKey, _ theirs: Data, asker: Data, giver: Data) throws -> SymmetricKey {
+        let secret = try mine.sharedSecretFromKeyAgreement(with: P256.KeyAgreement.PublicKey(x963Representation: theirs))
+        return secret.hkdfDerivedSymmetricKey(using: SHA256.self, salt: asker + giver, sharedInfo: Data("kultr/allow/1".utf8), outputByteCount: 32)
+    }
+
+    /** Something only the device `id` with the public key `asker` can open. */
+    static func box(for id: String, asker: String, _ value: Data) throws -> (pub: String, box: String) {
+        guard let theirs = bytes(base64url: asker) else { throw ConnectError.notAKey }
+        let mine = P256.KeyAgreement.PrivateKey()
+        let pub = mine.publicKey.x963Representation
+        let key = try sharedKey(mine, theirs, asker: theirs, giver: pub)
+        return (base64url(pub), base64url(try encrypt(value, key: key, context: "allow:\(id)", nonce: nil)))
+    }
+
+    static func open(box: String, giver: String, for id: String, with mine: P256.KeyAgreement.PrivateKey) throws -> Data {
+        guard let theirs = bytes(base64url: giver), let sealed = bytes(base64url: box) else { throw ConnectError.notAKey }
+        let key = try sharedKey(mine, theirs, asker: mine.publicKey.x963Representation, giver: theirs)
+        return try decrypt(sealed, key: key, context: "allow:\(id)")
+    }
+
+    /** The public half as it travels. */
+    static func publicText(_ key: P256.KeyAgreement.PrivateKey) -> String {
+        base64url(key.publicKey.x963Representation)
+    }
+
+    /** Four digits both screens show while a device asks to be let in, so you can see it is the same one. */
+    static func checkNumber(_ pub: String) -> String {
+        let digest = Array(SHA256.hash(data: bytes(base64url: pub) ?? Data()))
+        let number = (Int(digest[0]) << 16 | Int(digest[1]) << 8 | Int(digest[2])) % 10000
+        return String(format: "%04d", number)
+    }
+
+    // ----------------------------------------------------------- codes --
+
+    /** Letters and digits that can't be mistaken for one another. */
+    static let codeAlphabet = Array("23456789ABCDEFGHJKLMNPQRSTUVWXYZ")
+    static let codeLength = 12
+
+    static func newCode() -> String {
+        // 32 letters: five bits of each byte, every letter equally likely.
+        String(randomBytes(codeLength).map { codeAlphabet[Int($0 & 31)] })
+    }
+
+    /** K7QM-2XPD-9FTA */
+    static func showCode(_ code: String) -> String {
+        let letters = Array(code)
+        return stride(from: 0, to: letters.count, by: 4)
+            .map { String(letters[$0..<min($0 + 4, letters.count)]) }
+            .joined(separator: "-")
+    }
+
+    /** What was typed, as a code, or nil when it isn't one yet. */
+    static func readCode(_ typed: String) -> String? {
+        let code = typed.uppercased().filter { !$0.isWhitespace && $0 != "-" }
+        return code.count == codeLength && code.allSatisfy { codeAlphabet.contains($0) } ? code : nil
+    }
+
+    /** The room a code opens and its key. Slow on purpose, so codes can't be tried out in bulk. */
+    static func link(ofCode code: String) -> (room: String, key: Data) {
+        var out = [UInt8](repeating: 0, count: 64)
+        let password = Array(code.utf8).map { Int8(bitPattern: $0) }
+        let salt = Array("kultr/code/1".utf8)
+        CCKeyDerivationPBKDF(
+            CCPBKDFAlgorithm(kCCPBKDF2), password, password.count, salt, salt.count,
+            CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256), 300_000, &out, 64
+        )
+        return (base64url(Data(out[0..<32])), Data(out[32..<64]))
+    }
+}
+
+enum ConnectError: Error {
+    case notAKey
+}
+
+/**
+ * One of a room's two locks: `group` is the group's own talk, and `link` is
+ * how a device that isn't in the group yet asks to be let in.
+ */
+struct ConnectLock {
+    enum Kind: String { case group = "g", link = "l" }
+
+    let kind: Kind
+    let room: String
+    private let key: SymmetricKey
+
+    static func group(secret: Data) -> ConnectLock {
+        ConnectLock(kind: .group, room: ConnectCrypto.room(of: secret), key: ConnectCrypto.hkdf(secret, info: "kultr/messages/1"))
+    }
+
+    static func link(room: String, key: Data) -> ConnectLock {
+        ConnectLock(kind: .link, room: room, key: ConnectCrypto.hkdf(key, info: "kultr/link/1"))
+    }
+
+    /** Whether `message` was locked with this kind of lock. */
+    func fits(_ message: String) -> Bool { message.hasPrefix(kind.rawValue) }
+
+    func seal(_ plain: Data, nonce: Data? = nil) throws -> String {
+        kind.rawValue + ConnectCrypto.base64url(try ConnectCrypto.encrypt(plain, key: key, context: "\(kind.rawValue):\(room)", nonce: nonce))
+    }
+
+    /** What was sealed, or nil when it was not made with this key. */
+    func open(_ message: String) -> Data? {
+        guard fits(message), let sealed = ConnectCrypto.bytes(base64url: String(message.dropFirst())) else { return nil }
+        return try? ConnectCrypto.decrypt(sealed, key: key, context: "\(kind.rawValue):\(room)")
+    }
+
+    func seal(_ message: ConnectMessage) throws -> String { try seal(JSONEncoder().encode(message)) }
+
+    /** A message from another device, or nil when it isn't one this Kultr understands. */
+    func read(_ sealed: String) -> ConnectMessage? {
+        guard let data = open(sealed), let message = try? JSONDecoder().decode(ConnectMessage.self, from: data), message.isComplete else { return nil }
+        return message
+    }
+}

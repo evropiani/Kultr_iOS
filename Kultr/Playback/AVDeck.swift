@@ -88,6 +88,7 @@ final class AVDeck: NSObject, Deck {
     private var isRadio = false
 
     private var level: Float = 0
+    private var master: Float = 1
     private var rate: Float = 1
     /** Exact lengths measured from the audio files, by queue item uid (see [measure]). */
     private var measuredMs: [Int64: Int64] = [:]
@@ -109,7 +110,7 @@ final class AVDeck: NSObject, Deck {
     private func attachPlayer() {
         player.actionAtItemEnd = .pause
         player.automaticallyWaitsToMinimizeStalling = true
-        player.volume = isRadio ? min(1, level) : 1
+        player.volume = isRadio ? min(1, level * master) : 1
         playerObservers = [
             player.observe(\.timeControlStatus, options: [.new]) { [weak self] _, _ in
                 DispatchQueue.main.async { MainActor.assumeIsolated { self?.timeControlChanged() } }
@@ -661,13 +662,19 @@ final class AVDeck: NSObject, Deck {
     // ------------------------------------------------------------ sound --
 
     private func applyLevel() {
-        let gain = level
+        let gain = level * master
         params.set { $0.targetGain = gain }
         // The tap does the fading; the player's own volume only matters for radio,
         // which has no tap. Touch it only when it changes: during a fade this runs
         // sixty times a second, and every write goes down to the audio system.
         let volume: Float = isRadio ? min(1, gain) : 1
         if player.volume != volume { player.volume = volume }
+    }
+
+    /** Kultr's own volume, on top of the fades. */
+    func setMaster(_ master: Float) {
+        self.master = master
+        applyLevel()
     }
 
     func setLevel(_ level: Float) {

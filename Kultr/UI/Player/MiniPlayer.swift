@@ -24,7 +24,7 @@ struct PositionReader<Content: View>: View {
     }
 }
 
-/** "Play on another device": AirPlay speakers, Apple TVs and HomePods. */
+/** AirPlay: speakers, Apple TVs and HomePods. */
 struct CastButton: View {
     @Environment(\.kultr) private var theme
     var tint: Color?
@@ -32,7 +32,7 @@ struct CastButton: View {
     var body: some View {
         RoutePicker(tint: UIColor(tint ?? theme.colors.ink2), active: UIColor(theme.colors.accent))
             .frame(width: 44, height: 44)
-            .accessibilityLabel("Play on another device")
+            .accessibilityLabel("AirPlay")
     }
 }
 
@@ -78,7 +78,12 @@ struct MiniPlayerContent: View {
                         .font(.system(size: compact ? 14 : 15, weight: .semibold))
                         .foregroundStyle(c.ink)
                         .lineLimit(1)
-                    if !compact, let artist = song.artist {
+                    if !compact, let device = graph.devices.controlledName {
+                        Label("Playing on \(device)", systemImage: "laptopcomputer.and.iphone")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(c.accent)
+                            .lineLimit(1)
+                    } else if !compact, let artist = song.artist {
                         Text(artist)
                             .font(.system(size: 13))
                             .foregroundStyle(c.ink3)

@@ -17,7 +17,7 @@ struct StationsScreen: View {
         let graph = AppGraph.shared
         let c = theme.colors
         let stations = graph.stations.all
-        let playing = graph.player.station
+        let playing = graph.player.stationShown
         let current = stations.indices.contains(selected) ? stations[selected] : stations.first
         ScrollView {
             VStack(spacing: 0) {
@@ -142,7 +142,7 @@ struct StationsScreen: View {
             try? await Task.sleep(nanoseconds: 900_000_000)
             guard !Task.isCancelled else { return }
             settledId = current.id
-            if let playing = graph.player.station, playing.id != current.id, (graph.stations.counts[current.id] ?? 1) > 0 {
+            if let playing = graph.player.stationShown, playing.id != current.id, (graph.stations.counts[current.id] ?? 1) > 0 {
                 await graph.player.switchStation(current)
             }
         }
@@ -409,7 +409,7 @@ struct MixStationCard: View {
     var body: some View {
         let graph = AppGraph.shared
         let c = theme.colors
-        let playing = graph.player.station?.id == station.id
+        let playing = graph.player.stationShown?.id == station.id
         Button {
             Task { await graph.player.playStation(station) }
         } label: {

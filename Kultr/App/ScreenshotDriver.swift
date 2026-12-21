@@ -42,6 +42,10 @@ enum ScreenshotDriver {
             if await graph.library.syncState().lastCheck == nil {
                 _ = await graph.sync.runNow(.full, quiet: true)
             }
+            if screen == "connect" {
+                mark(screen, await playOnDevice(graph) ?? "ok")
+                return
+            }
             await open(screen, graph)
             try? await Task.sleep(nanoseconds: 3_500_000_000)
             mark(screen, "ok")
@@ -142,6 +146,82 @@ enum ScreenshotDriver {
     }
 
     /**
+     * Play on device, both ways, with the pretend laptop in .github/e2e/peer.mjs:
+     * lets it in, is controlled by it, then controls it and takes the music
+     * back. Says what went wrong, or nil. The laptop checks what it hears.
+     */
+    private static func playOnDevice(_ graph: AppGraph) async -> String? {
+        let devices = graph.devices
+        let player = graph.player
+        func wait(_ seconds: Double, _ check: () -> Bool) async -> Bool {
+            for _ in 0..<Int(seconds * 10) {
+                if check() { return true }
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
+            return check()
+        }
+        /** Drops a marker and stays on this screen until the script has its picture. */
+        func picture(_ name: String) async {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            mark("connect-\(name)", "ok")
+            _ = await wait(30) { !marked("connect-\(name)") }
+        }
+
+        devices.setEnabled(true)
+        guard await wait(30, { devices.phase == .ready }) else { return "not connected: \(devices.phase)" }
+        guard await wait(60, { !devices.requests.isEmpty }), let request = devices.requests.first else { return "nobody asked" }
+        await picture("ask")
+        devices.answer(request.id, allow: true)
+        guard await wait(20, { devices.devices.contains { $0.id == request.id } }) else { return "the laptop didn't come in" }
+
+        // Being controlled: the laptop turns the volume down, and up again when it is done.
+        guard await wait(120, { player.volume == 40 }), await wait(60, { player.volume == 100 }) else { return "the laptop didn't finish" }
+        guard player.ownState.isPlaying, player.ownState.queue.count == 5 else { return "not playing what the laptop asked for" }
+
+        // Controlling.
+        devices.sheetOpen = true
+        await picture("sheet")
+        devices.sheetOpen = false
+        devices.playOn(request.id)
+        guard await wait(20, { devices.controlling == request.id && player.state.isPlaying }) else { return "the music didn't move" }
+        guard !player.ownState.isActive else { return "still playing here as well" }
+        guard player.state.queue.map(\.song.id) == ["s1", "s2", "s3", "s5", "s4"], player.state.index == 2 else {
+            return "wrong queue: \(player.state.queue.map(\.song.id)) at \(player.state.index)"
+        }
+        graph.actions.openPlayer()
+        await picture("player")
+        player.pause()
+        guard await wait(10, { !player.state.isActive }) else { return "didn't pause" }
+        player.toggle()
+        guard await wait(10, { player.state.isPlaying }) else { return "didn't play" }
+        player.next()
+        guard await wait(10, { player.state.index == 3 }) else { return "didn't skip" }
+        player.seekTo(30_000)
+        guard await wait(10, { player.positionMs() >= 30_000 && player.positionMs() < 40_000 }) else { return "didn't jump: \(player.positionMs())" }
+        devices.setVolumeShown(55)
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
+        player.remove(4)
+        guard await wait(10, { player.state.queue.count == 4 }) else { return "didn't remove a song" }
+        graph.actions.closePlayer()
+        player.play(await graph.library.songsOfAlbumNow("al2"), startIndex: 2)
+        guard await wait(10, { player.state.current?.id == "s9" && player.state.queue.count == 6 }) else {
+            return "didn't start other music: \(player.state.queue.map(\.song.id))"
+        }
+        await picture("mini")
+        ScreenshotState.shared.showDevicesSettings = true
+        await picture("settings")
+        ScreenshotState.shared.showDevicesSettings = false
+
+        // And back.
+        devices.playHere()
+        guard await wait(20, { devices.controlling == nil && player.state.isPlaying && player.state.current?.id == "s9" }) else {
+            return "the music didn't come back"
+        }
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
+        return nil
+    }
+
+    /**
      * Made-up plays on this phone, this month and last, so the recap has
      * something to show. Marked as sent, so none of it reaches the demo server.
      */
@@ -168,9 +248,18 @@ enum ScreenshotDriver {
         }
     }
 
+    private static func markFile(_ screen: String) -> URL? {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?.appendingPathComponent("kultr-ready-\(screen)")
+    }
+
     private static func mark(_ screen: String, _ note: String) {
-        guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
-        try? note.write(to: documents.appendingPathComponent("kultr-ready-\(screen)"), atomically: true, encoding: .utf8)
+        guard let file = markFile(screen) else { return }
+        try? note.write(to: file, atomically: true, encoding: .utf8)
+    }
+
+    /** The script takes a marker away once it has its picture. */
+    private static func marked(_ screen: String) -> Bool {
+        markFile(screen).map { FileManager.default.fileExists(atPath: $0.path) } ?? false
     }
 }
 
@@ -182,6 +271,7 @@ final class ScreenshotState {
     var showWidgets = false
     var showLargeWidgets = false
     var showUpdateLog = false
+    var showDevicesSettings = false
     /** Suggestions under a playlist the demo account cannot change, so the screenshot shows them. */
     var suggestAnyway = false
 }

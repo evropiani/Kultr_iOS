@@ -476,6 +476,11 @@ final class SubsonicClient: @unchecked Sendable {
     // --------------------------------------------------------- playlists --
 
     func getPlaylists() async throws -> [Playlist] {
+        // The one Kultr's own devices find each other by isn't music.
+        try await getEveryPlaylist().filter { $0.comment?.hasPrefix(ServerLink.mark) != true }
+    }
+
+    func getEveryPlaylist() async throws -> [Playlist] {
         try await list("getPlaylists", [], "playlists", "playlist", of: Playlist.self)
     }
 

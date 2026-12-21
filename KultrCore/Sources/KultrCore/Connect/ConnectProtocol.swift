@@ -1,0 +1,284 @@
+import Foundation
+
+/**
+ * What the devices tell each other. The full description, shared with Kultr
+ * on the web and for Android, is docs/PLAY-ON-DEVICE.md in the Kultr
+ * repository.
+ */
+enum ConnectProtocol {
+    static let version = 1
+
+    /** Songs that travel at once: what was played last and what is up next. */
+    static let window = 500
+    private static let before = 50
+
+    /** The part of a long queue around the current track. */
+    static func windowOf(total: Int, index: Int) -> Range<Int> {
+        if total <= window { return 0..<total }
+        let from = max(0, min(index - before, total - window))
+        return from..<(from + window)
+    }
+
+    /** Where the song with `id` is now: at `index` if it still is, else the nearest one with that id. */
+    static func place(of id: String, near index: Int, in queue: [String]) -> Int? {
+        if queue.indices.contains(index), queue[index] == id { return index }
+        return queue.indices.filter { queue[$0] == id }.min { abs($0 - index) < abs($1 - index) }
+    }
+
+    /**
+     * Finds the songs in this device's library. With `sameLibrary` (both
+     * signed in to one Navidrome account) an id is enough, even for a song
+     * the copy here hasn't heard of yet. Otherwise ids mean nothing by
+     * themselves: the song has to have the same title, or is looked for by
+     * title and artist. Nil where this device doesn't have it.
+     */
+    static func findSongs(_ refs: [SongRef], sameLibrary: Bool, byId: [String: Song], everything: () async -> [Song]) async -> [Song?] {
+        var byName: [String: [Song]]?
+        var found: [Song?] = []
+        for ref in refs {
+            let own = byId[ref.id]
+            if ref.st != nil {
+                found.append(ref.song)
+            } else if let own, sameLibrary || plain(own.title) == plain(ref.t) {
+                found.append(own)
+            } else if sameLibrary {
+                found.append(ref.song)
+            } else {
+                if byName == nil { byName = Dictionary(grouping: await everything()) { name($0.title, $0.artist) } }
+                // The same song can be on several albums: the same album first, then the closest length.
+                func apart(_ song: Song) -> Double {
+                    (plain(song.album) == plain(ref.al) ? 0 : 1000) + abs(Double(song.duration ?? 0) - (ref.d ?? 0))
+                }
+                found.append(byName?[name(ref.t, ref.a)]?.min { apart($0) < apart($1) })
+            }
+        }
+        return found
+    }
+
+    private static func plain(_ text: String?) -> String {
+        (text ?? "").precomposedStringWithCompatibilityMapping.lowercased()
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    private static func name(_ title: String?, _ artist: String?) -> String { "\(plain(title))\n\(plain(artist))" }
+}
+
+/** A song as it travels: enough to find it in the other device's library, or to play it without. */
+struct SongRef: Codable, Equatable {
+    var id: String
+    /** Title, artist, album, seconds. */
+    var t: String
+    var a: String?
+    var al: String?
+    var d: Double?
+    /** Cover, album and artist ids, and the file's format. */
+    var c: String?
+    var ai: String?
+    var ri: String?
+    var sf: String?
+    /** Internet radio: the stream's own address. */
+    var st: String?
+    /** Added by Karousel. */
+    var k: Bool?
+
+    init(_ song: Song, karousel: Bool = false) {
+        id = song.id
+        t = song.title
+        a = song.artist
+        al = song.album
+        d = song.duration.map(Double.init)
+        c = song.coverArt
+        ai = song.albumId
+        ri = song.artistId
+        sf = song.suffix
+        st = song.kultrStreamUrl
+        k = karousel ? true : nil
+    }
+
+    init(id: String, t: String, a: String? = nil, al: String? = nil, d: Double? = nil, st: String? = nil) {
+        self.id = id
+        self.t = t
+        self.a = a
+        self.al = al
+        self.d = d
+        self.st = st
+    }
+
+    /** A song made from what travelled, for a library that doesn't have it (yet). */
+    var song: Song {
+        Song(
+            id: id, title: t, album: al, artist: a, albumId: ai, artistId: ri, coverArt: c, suffix: sf,
+            duration: d.map { Int($0.rounded()) }, kultrStreamUrl: st
+        )
+    }
+
+    /** The same with only its name, for a song that isn't in this library: covers and pages wouldn't open. */
+    var stranger: Song {
+        Song(id: id, title: t, album: al, artist: a, duration: d.map { Int($0.rounded()) }, kultrStreamUrl: st)
+    }
+}
+
+/**
+ * One message of any kind. Every message has its kind `k`, the sender's
+ * session `s` and a number `n` that only goes up; the rest depends on the
+ * kind, and `isComplete` says whether all of it is there.
+ */
+struct ConnectMessage: Codable, Equatable {
+    var k: String
+    var s = ""
+    var n = 0
+
+    // hello, ask
+    var v: Int?
+    /** The device; in an order, the song expected at `i`. */
+    var id: String?
+    var name: String?
+    var os: String?
+    /** The public key of this session, or of whoever made `box`. */
+    var pub: String?
+    /** `n`: found through the Navidrome account, so ids mean the same on both. */
+    var lib: String?
+    var ask: Bool?
+
+    // state, queue
+    /** `playing`, `paused`, `loading` or `idle`. */
+    var p: String?
+    var i: Int?
+    var total: Int?
+    /** Position and length in milliseconds. */
+    var pos: Double?
+    var dur: Double?
+    /** 0 to 100, or absent when that device can't change it. */
+    var vol: Double?
+    var shuffle: Bool?
+    var karousel: Bool?
+    /** `off`, `all` or `one`. */
+    var repeats: String?
+    var src: String?
+    var song: SongRef?
+    /** Where in the whole queue `songs` begins. */
+    var from: Int?
+    var songs: [SongRef]?
+
+    // watch
+    var on: Bool?
+
+    // cmd, done, moved, removed, allow, deny
+    /** The session (cmd, done) or device (the others) it is meant for. */
+    var to: String?
+    var c: Int?
+    var order: String?
+    var dest: Int?
+    var at: String?
+    var play: Bool?
+    var ok: Bool?
+    var missing: Int?
+    var why: String?
+    var box: String?
+
+    init(_ kind: String) { k = kind }
+
+    private enum CodingKeys: String, CodingKey {
+        case k, s, n, v, id, name, os, pub, lib, ask, p, i, total, pos, dur, vol, shuffle, karousel
+        case repeats = "repeat"
+        case src, song, from, songs, on, to, c
+        case order = "do"
+        case dest, at, play, ok, missing, why, box
+    }
+
+    /** Only linked devices can make a message, but a newer Kultr may say things this one doesn't know. */
+    var isComplete: Bool {
+        guard !s.isEmpty else { return false }
+        let songsFit = (songs?.count ?? Int.max) <= ConnectProtocol.window
+        switch k {
+        case "hello", "ask": return id != nil && name != nil && os != nil && pub != nil
+        case "state": return p != nil && repeats != nil && src != nil && i != nil && total != nil && pos != nil && dur != nil
+        case "queue": return from != nil && total != nil && i != nil && songsFit
+        case "watch": return on != nil
+        case "done": return to != nil && c != nil && ok != nil
+        case "moved", "allow": return to != nil && pub != nil && box != nil
+        case "removed", "deny": return to != nil
+        case "cmd":
+            guard to != nil, c != nil, let order else { return false }
+            switch order {
+            case "seek": return pos != nil
+            case "volume": return vol != nil
+            case "jump", "remove": return i != nil && id != nil
+            case "move": return i != nil && dest != nil && id != nil
+            case "add": return at != nil && songsFit
+            case "start": return i != nil && src != nil && songsFit
+            case "load": return i != nil && pos != nil && src != nil && repeats != nil && songsFit
+            default: return true
+            }
+        default: return false
+        }
+    }
+
+    // ---------------------------------------------------------- orders --
+
+    /** An order without anything more to say: play, pause, next, previous, mix, shuffle, repeat, clear. */
+    static func order(_ what: String) -> ConnectMessage {
+        var message = ConnectMessage("cmd")
+        message.order = what
+        return message
+    }
+
+    static func seek(_ ms: Double) -> ConnectMessage {
+        var message = order("seek")
+        message.pos = ms.rounded()
+        return message
+    }
+
+    static func volume(_ percent: Double) -> ConnectMessage {
+        var message = order("volume")
+        message.vol = percent.rounded()
+        return message
+    }
+
+    /** Places in the queue come with the song's id: when it has moved since, that song is looked for. */
+    static func jump(_ index: Int, id: String) -> ConnectMessage {
+        var message = order("jump")
+        message.i = index
+        message.id = id
+        return message
+    }
+
+    static func remove(_ index: Int, id: String) -> ConnectMessage {
+        var message = jump(index, id: id)
+        message.order = "remove"
+        return message
+    }
+
+    static func move(_ index: Int, id: String, dest: Int) -> ConnectMessage {
+        var message = jump(index, id: id)
+        message.order = "move"
+        message.dest = dest
+        return message
+    }
+
+    static func add(_ songs: [SongRef], next: Bool) -> ConnectMessage {
+        var message = order("add")
+        message.songs = songs
+        message.at = next ? "next" : "end"
+        return message
+    }
+
+    /** Play these as if picked on that device. */
+    static func start(_ songs: [SongRef], index: Int, source: String) -> ConnectMessage {
+        var message = order("start")
+        message.songs = songs
+        message.i = index
+        message.src = source
+        return message
+    }
+
+    /** Take over a queue as it is, order, place and all. */
+    static func load(_ songs: [SongRef], index: Int, positionMs: Int64, play: Bool, source: String, repeats: String) -> ConnectMessage {
+        var message = start(songs, index: index, source: source)
+        message.order = "load"
+        message.pos = Double(positionMs)
+        message.play = play
+        message.repeats = repeats
+        return message
+    }
+}

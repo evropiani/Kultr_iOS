@@ -6,18 +6,20 @@ import WidgetKit
 /** What the widget's buttons do, in the app. */
 @MainActor
 enum KultrIntentActions {
-    static func toggle() { AppGraph.shared.player.toggle() }
-    static func next() { AppGraph.shared.player.next() }
-    static func previous() { AppGraph.shared.player.previous() }
+    static func toggle() { AppGraph.shared.player.fromOutside()?.toggle() }
+    static func next() { AppGraph.shared.player.fromOutside()?.next() }
+    static func previous() { AppGraph.shared.player.fromOutside()?.previous() }
     /** Off → shuffle → Karousel → off, like the button in the player. */
-    static func toggleShuffle() { AppGraph.shared.player.cycleShuffle() }
-    static func cycleRepeat() { AppGraph.shared.player.cycleRepeat() }
+    static func toggleShuffle() { AppGraph.shared.player.fromOutside()?.cycleShuffle() }
+    static func cycleRepeat() { AppGraph.shared.player.fromOutside()?.cycleRepeat() }
 
     /**
      * Jumps to a song the widget listed. The queue may have changed since the
      * widget was drawn, so the song is looked for by id when it has moved.
      */
     static func playQueued(index: Int, songId: String) {
+        // The widget shows this iPhone's own queue, never that of a device it controls.
+        AppGraph.shared.devices.letGo()
         let player = AppGraph.shared.player
         let queue = player.state.queue
         if queue.indices.contains(index), queue[index].song.id == songId {

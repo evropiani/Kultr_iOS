@@ -39,6 +39,8 @@ struct MainUI: View {
                 WidgetPreviewScreen().zIndex(30)
             } else if ScreenshotState.shared.showUpdateLog {
                 UpdateLogSheet {}.background(theme.colors.background).zIndex(30)
+            } else if ScreenshotState.shared.showDevicesSettings {
+                NavigationStack { DevicesSettings() }.zIndex(30)
             }
             #endif
         }
@@ -113,6 +115,7 @@ private struct Dialogs: ViewModifier {
     func body(content: Content) -> some View {
         let ui = AppGraph.shared.ui
         let editing = AppGraph.shared.editing
+        let devices = AppGraph.shared.devices
         content
             .sheet(isPresented: Binding(get: { active && ui.addToPlaylist != nil }, set: { if !$0 { ui.addToPlaylist = nil } })) {
                 AddToPlaylistSheet(songs: ui.addToPlaylist ?? []) { ui.addToPlaylist = nil }
@@ -140,6 +143,21 @@ private struct Dialogs: ViewModifier {
                 SleepTimerSheet { ui.sleepTimer = false }
                     .environment(\.kultr, theme)
                     .presentationDetents([.medium, .large])
+                    .presentationBackground(.regularMaterial)
+            }
+            // Also when a new device asks to be linked, wherever Kultr is at the moment.
+            .sheet(isPresented: Binding(
+                get: { active && (devices.sheetOpen || !devices.requests.isEmpty) },
+                set: {
+                    guard !$0 else { return }
+                    devices.sheetOpen = false
+                    devices.ignoreRequests()
+                }
+            )) {
+                DevicesSheet { devices.sheetOpen = false }
+                    .environment(\.kultr, theme)
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
                     .presentationBackground(.regularMaterial)
             }
             .sheet(isPresented: Binding(get: { active && editing.song != nil }, set: { if !$0 { editing.song = nil } })) {

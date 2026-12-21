@@ -13,6 +13,23 @@ struct WhatsNewItem: Identifiable {
  */
 enum WhatsNew {
     static let notes: [String: [WhatsNewItem]] = [
+        "2.4.0": [
+            WhatsNewItem(
+                icon: "laptopcomputer.and.iphone",
+                title: "Play on device",
+                text: "Send your music to another device that has Kultr open, and it carries on there from the same spot with the same queue. Your iPhone becomes its remote control: play, skip, seek, volume, the queue, or other music."
+            ),
+            WhatsNewItem(
+                icon: "hand.tap.fill",
+                title: "It works the other way too",
+                text: "Your computer, or any browser with Kultr's web player, can control this iPhone while Kultr is open or playing."
+            ),
+            WhatsNewItem(
+                icon: "lock.fill",
+                title: "Yours only",
+                text: "Off until you turn it on: tap the devices button in the player, or Settings → Play on device, on each device. Devices with the same Navidrome account find each other, others pair with a code, and you allow each new one once. What they say to each other is encrypted."
+            ),
+        ],
         "2.3.0": [
             WhatsNewItem(
                 icon: "scissors",

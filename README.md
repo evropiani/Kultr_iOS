@@ -55,6 +55,11 @@ and Control Center controls, AirPlay, and downloads for offline listening.
   decade, or your own, by tempo, energy, key, genre, years, tags, rating and
   when the music was added. Turn a glass dial to choose; while one plays,
   turning it mixes into the next.
+- **Play on device.** Send the music to another device that has Kultr open, a
+  computer or a browser, and use the iPhone as its remote control, or the
+  other way round. Off until you turn it on; each device has to be allowed
+  once, and what they say to each other is encrypted
+  ([how it works](https://github.com/evropiani/Kultr/blob/main/docs/PLAY-ON-DEVICE.md)).
 - **Energy planner.** Draw how the next hour should feel, calm to peak, and
   Kultr builds a set that follows the line, with tempos and keys that mix.
 - **Command bar.** Search also does things: "play Night Drive", "shuffle" and

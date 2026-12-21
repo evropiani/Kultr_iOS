@@ -27,6 +27,9 @@ struct NowPlayingScreen: View {
         let graph = AppGraph.shared
         let state = graph.player.state
         let settings = theme.settings
+        // InjeKt mixes where the music plays; its plan stays there.
+        let controlling = graph.devices.controlling != nil
+        let tab: PlayerTab = controlling && self.tab == .injekt ? .queue : self.tab
         ZStack {
             if let song = state.current {
                 let current = live?.id == song.id ? live! : song
@@ -34,8 +37,8 @@ struct NowPlayingScreen: View {
                         VStack(spacing: 0) {
                             PlayerTopBar(song: current, onClose: close)
                             header(current, state: state, settings: settings)
-                            Picker("Show", selection: Binding(get: { tab }, set: { value in withAnimation(theme.ease) { tab = value } })) {
-                                ForEach(PlayerTab.allCases.filter { $0 != .lyrics || settings.showLyrics }, id: \.self) { entry in
+                            Picker("Show", selection: Binding(get: { tab }, set: { value in withAnimation(theme.ease) { self.tab = value } })) {
+                                ForEach(PlayerTab.allCases.filter { ($0 != .lyrics || settings.showLyrics) && ($0 != .injekt || !controlling) }, id: \.self) { entry in
                                     Text(entry.label).tag(entry)
                                 }
                             }
@@ -164,18 +167,27 @@ private struct PlayerTopBar: View {
         let graph = AppGraph.shared
         let injektOn = theme.settings.injektEnabled
         let downloaded = graph.offline.downloadedIds.contains(song.id)
+        let controlling = graph.devices.controlling != nil
         HStack(spacing: 8) {
             GlassIconButton(icon: "chevron.down", size: 40, label: "Close player", action: onClose)
             Eyebrow(song.isRadio ? "Internet radio" : (song.album ?? "Now playing"))
                 .frame(maxWidth: .infinity, alignment: .leading)
-            // Lit while InjeKt plans the transitions; tap to switch it off and on.
-            Pill("InjeKt", icon: "sparkles", accent: injektOn) {
-                graph.settings.update { $0.injektEnabled.toggle() }
+            if controlling {
+                // The device's name matters more here than the album's.
+                PlayingOn().layoutPriority(1)
+            } else {
+                // Lit while InjeKt plans the transitions; tap to switch it off and on.
+                Pill("InjeKt", icon: "sparkles", accent: injektOn) {
+                    graph.settings.update { $0.injektEnabled.toggle() }
+                }
+                .accessibilityValue(injektOn ? "On" : "Off")
+                CastButton(tint: theme.colors.ink)
             }
-            .accessibilityValue(injektOn ? "On" : "Off")
-            CastButton(tint: theme.colors.ink)
             Menu {
-                Button { graph.ui.sleepTimer = true } label: { Label("Sleep timer…", systemImage: "moon.fill") }
+                Button { graph.devices.sheetOpen = true } label: { Label("Play on device…", systemImage: "laptopcomputer.and.iphone") }
+                if !controlling {
+                    Button { graph.ui.sleepTimer = true } label: { Label("Sleep timer…", systemImage: "moon.fill") }
+                }
                 if !song.isRadio {
                     Button { graph.actions.addToPlaylist([song]) } label: { Label("Add to playlist…", systemImage: "text.badge.plus") }
                     Button { graph.actions.rate(song) } label: { Label("Rate…", systemImage: "star.fill") }
@@ -192,10 +204,14 @@ private struct PlayerTopBar: View {
                         Button { graph.actions.download([song], song.title) } label: { Label("Download", systemImage: "arrow.down.circle") }
                     }
                 }
-                Button(role: .destructive) {
-                    graph.player.stop()
-                    onClose()
-                } label: { Label("Stop and clear queue", systemImage: "xmark") }
+                if controlling {
+                    Button { graph.devices.letGo() } label: { Label("Stop controlling it", systemImage: "xmark") }
+                } else {
+                    Button(role: .destructive) {
+                        graph.player.stop()
+                        onClose()
+                    } label: { Label("Stop and clear queue", systemImage: "xmark") }
+                }
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 17, weight: .semibold))
@@ -332,7 +348,7 @@ private struct Transport: View {
         let graph = AppGraph.shared
         let player = graph.player
         let c = theme.colors
-        let mode: ShuffleMode = theme.settings.karousel ? .karousel : (state.shuffle ? .shuffle : .off)
+        let mode: ShuffleMode = state.karousel ? .karousel : (state.shuffle ? .shuffle : .off)
         VStack(spacing: 0) {
             HStack {
                 ModeButton(
@@ -392,9 +408,12 @@ private struct Transport: View {
                         label: starred ? "Remove from favourites" : "Add to favourites"
                     ) { graph.actions.setFavourite(song, !starred) }
                 }
-                IconButton(icon: "moon.fill", tint: player.sleepTimer != nil ? c.accent : c.ink2, label: "Sleep timer") {
-                    graph.ui.sleepTimer = true
+                if graph.devices.controlling == nil {
+                    IconButton(icon: "moon.fill", tint: player.sleepTimer != nil ? c.accent : c.ink2, label: "Sleep timer") {
+                        graph.ui.sleepTimer = true
+                    }
                 }
+                DevicesButton()
             }
         }
     }
@@ -534,7 +553,7 @@ private struct QueueList: View {
             ForEach(upNext[..<firstKarousel]) { entry in
                 QueueRow(index: entry.index, song: entry.song, size: state.queue.count, currentIndex: state.index)
             }
-            let station = AppGraph.shared.player.station
+            let station = AppGraph.shared.player.stationShown
             if let station {
                 KarouselHeading(
                     icon: station.icon,
@@ -551,7 +570,7 @@ private struct QueueList: View {
                 ForEach(upNext[firstKarousel...]) { entry in
                     QueueRow(index: entry.index, song: entry.song, size: state.queue.count, currentIndex: state.index)
                 }
-            } else if station == nil && theme.settings.karousel && state.current?.isRadio != true {
+            } else if station == nil && state.karousel && state.current?.isRadio != true {
                 KarouselHeading(text: "On: when the queue runs out, music like it keeps playing.")
             }
         }

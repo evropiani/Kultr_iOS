@@ -362,7 +362,7 @@ private struct NextMixTile: View {
                     }
                 } else {
                     Text("Nothing up next").font(.headline).foregroundStyle(c.ink)
-                    Text(theme.settings.karousel ? "Karousel finds more as the track plays." : "Queue something, or turn on Karousel.")
+                    Text(state.karousel ? "Karousel finds more as the track plays." : "Queue something, or turn on Karousel.")
                         .font(.caption)
                         .foregroundStyle(c.ink3)
                     Spacer(minLength: 0)
@@ -385,7 +385,7 @@ private struct StationTile: View {
         let graph = AppGraph.shared
         let c = theme.colors
         let station = graph.stations.all.first { $0.id == id }
-        let playing = station != nil && graph.player.station?.id == station?.id
+        let playing = station != nil && graph.player.stationShown?.id == station?.id
         Button {
             if let station { Task { await graph.player.playStation(station) } } else { graph.actions.navigate(.stations) }
         } label: {

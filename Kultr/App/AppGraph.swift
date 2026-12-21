@@ -26,9 +26,10 @@ final class AppGraph {
     private(set) lazy var stations = StationLibrary(graph: self)
     private(set) lazy var crates = CrateLibrary(graph: self)
     private(set) lazy var editing = EditingCenter(graph: self)
+    private(set) lazy var devices = DeviceCenter(graph: self)
 
     private init() {
-        _ = (library, scrobbles, sync, offline, analysis, player, actions, stations, crates, editing)
+        _ = (library, scrobbles, sync, offline, analysis, player, actions, stations, crates, editing, devices)
 
         library.activate(auth.active?.id)
         auth.observeActive { [unowned self] profile in
@@ -42,12 +43,14 @@ final class AppGraph {
         player.start()
         sync.onAppStart()
         editing.start()
+        devices.start()
     }
 
     /** Close and delete everything stored for a server that has been forgotten. */
     func deleteDataFor(_ profileId: String) {
         library.deleteDataFor(profileId)
         offline.deleteDataFor(profileId)
+        devices.forget(profileId)
         if profileId == LocalLibrary.profileId { local.forgetAll() }
     }
 

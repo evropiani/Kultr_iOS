@@ -74,6 +74,8 @@ enum CommandRunner {
                 return
             }
             await player.playStation(station)
+        case .sleep where graph.devices.controlling != nil, .sleepAfterTrack where graph.devices.controlling != nil:
+            graph.messages.show("The sleep timer works on the device that plays.")
         case .sleep(let minutes):
             player.setSleepTimer(minutes: minutes)
             graph.messages.show("Sleep timer: \(minutes) minutes.")

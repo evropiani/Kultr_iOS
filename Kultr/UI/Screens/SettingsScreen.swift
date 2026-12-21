@@ -79,6 +79,7 @@ struct SettingsScreen: View {
                 link("InjeKt", "sparkles") { InjektSettings() }
                 link("Audio", "waveform") { AudioSettings() }
                 link("Equaliser", "slider.vertical.3") { EqualiserSettings() }
+                link("Play on device", "laptopcomputer.and.iphone") { DevicesSettings() }
             }
             Section {
                 link("Music on this iPhone", "iphone") { LocalMusicSettings() }
@@ -126,7 +127,7 @@ private struct SettingsIcon: View {
     }
 }
 
-private extension View {
+extension View {
     /** A settings list over Kultr's background, tinted with the accent. */
     func settingsPage(_ title: String, inline: Bool = true) -> some View {
         self
