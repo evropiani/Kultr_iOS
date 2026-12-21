@@ -36,7 +36,10 @@ async function until(what, check, seconds = 20) {
       console.log(`ok    ${what} (${Date.now() - start} ms)`)
       return value
     }
-    assert.ok(Date.now() - start < seconds * 1000, `never happened: ${what}`)
+    if (Date.now() - start > seconds * 1000) {
+      console.log(`never happened: ${what}. The last things heard:\n${heard.slice(-25).map((message) => `      ${JSON.stringify(message)}`).join('\n')}`)
+      assert.fail(`never happened: ${what}`)
+    }
     await pause(50)
   }
 }
@@ -59,6 +62,7 @@ let groupKey = null
 let app = null
 let appConnection = null
 const heard = []
+const clock = () => new Date().toISOString().slice(11, 23)
 
 const socket = new WebSocket(`${messenger}/v1/room/${room}`)
 await new Promise((resolve, reject) => {
@@ -79,9 +83,10 @@ const shareQueue = () => say({ k: 'queue', from: 0, total: queue.length, i: mine
 
 socket.onmessage = (event) => {
   if (event.data === 'pong') return
-  const { from, m, joined } = JSON.parse(event.data)
+  const { from, m, joined, left } = JSON.parse(event.data)
   // Someone new in the room may be able to let this device in.
   if (joined && !groupKey) ask()
+  if (joined || left) heard.push({ k: joined ? 'joined' : 'left', at: clock(), who: joined ?? left })
   if (!m) return
   if (m[0] === 'l') {
     const message = JSON.parse(decrypt(linkKey, m.slice(1), `l:${room}`))
@@ -96,7 +101,7 @@ socket.onmessage = (event) => {
   }
   if (!groupKey) return
   const message = JSON.parse(decrypt(groupKey, m.slice(1), `g:${room}`))
-  heard.push(message)
+  heard.push({ at: clock(), ...message })
   if (message.k === 'hello') {
     app = message
     appConnection = from

@@ -4,6 +4,39 @@
 let UPDATE_LOG_JSON = ####"""
 [
  {
+  "version": "2.4.1",
+  "date": "2026-12-21",
+  "sections": [
+   {
+    "title": "",
+    "lines": [
+     {
+      "kind": "text",
+      "text": "A small fix for Play on device."
+     }
+    ]
+   },
+   {
+    "title": "Fixed",
+    "lines": [
+     {
+      "kind": "bullet",
+      "text": "**The queue stays up to date on the other device.** Playing and pausing again about two and a half seconds later could make a connected device look gone for a moment. The device controlling the music then stopped hearing about changes to the queue."
+     }
+    ]
+   },
+   {
+    "title": "Good to know",
+    "lines": [
+     {
+      "kind": "bullet",
+      "text": "New in 2.4: **Play on device**. Play on one device and control it from another. Turn it on once on each device: in the player's devices button or in Settings → Play on device."
+     }
+    ]
+   }
+  ]
+ },
+ {
   "version": "2.4.0",
   "date": "2026-12-21",
   "sections": [

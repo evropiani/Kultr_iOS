@@ -176,7 +176,9 @@ final class DeviceCenter {
     @ObservationIgnored private var me: Me?
     @ObservationIgnored private var group: DeviceGroup?
     @ObservationIgnored private var retry: Task<Void, Never>?
-    @ObservationIgnored private var answered: Set<String> = []
+    /** How often this device has looked around, and the last look each device answered. */
+    @ObservationIgnored private var looks = 0
+    @ObservationIgnored private var answered: [String: Int] = [:]
     @ObservationIgnored private var doors: [String: Door] = [:]
     /** Devices just refused aren't asked about again right away. */
     @ObservationIgnored private var refused: [String: Date] = [:]
@@ -423,7 +425,10 @@ final class DeviceCenter {
                 if self.controlling != nil { self.startGrace() }
             },
             message: { [weak self] from, sealed in self?.receive(from, sealed) },
-            left: { [weak self] in self?.gone($0) },
+            left: { [weak self] in
+                self?.watchers.remove($0)
+                self?.gone($0)
+            },
             down: { [weak self] in
                 if self?.phase == .ready { self?.phase = .offline }
             }
@@ -464,11 +469,12 @@ final class DeviceCenter {
     func lookAround() {
         guard phase == .ready else { return }
         let before = devices
-        answered = []
+        looks += 1
+        let look = looks
         greet(askBack: true)
         _ = after(Self.answerSeconds) { [weak self] in
             guard let self else { return }
-            for old in before where !self.answered.contains(old.id) {
+            for old in before where self.answered[old.id, default: 0] < look {
                 if let device = self.devices.first(where: { $0.id == old.id }), device.session == old.session { self.gone(device.connection) }
             }
         }
@@ -523,7 +529,7 @@ final class DeviceCenter {
 
     private func heardHello(_ connection: String, _ hello: ConnectMessage) {
         guard let id = hello.id, let name = hello.name, let os = hello.os, let pub = hello.pub else { return }
-        answered.insert(id)
+        answered[id] = looks
         let old = devices.first { $0.id == id }
         let device = LinkedDevice(
             id: id,
@@ -560,8 +566,8 @@ final class DeviceCenter {
         known = saved.known[profile.id] ?? []
     }
 
+    /** Off the list. One that was only slow to answer still hears of changes. */
     private func gone(_ connection: String) {
-        watchers.remove(connection)
         guard let device = devices.first(where: { $0.connection == connection }) else { return }
         devices.removeAll { $0.connection == connection }
         // It may only have changed networks.
