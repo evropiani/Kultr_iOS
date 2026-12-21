@@ -136,7 +136,7 @@ then install it with your Apple ID:
   18 to 26 need a pairing file made on a computer once.
   [How](docs/INSTALL.md#without-a-computer-sideinstaller-and-localdevvpn)
 
-**AltStore / SideStore source:** `https://gist.githubusercontent.com/evropiani/6e3a3c18525a228d03924674430c4d48/raw/evropiani.json`
+**AltStore / SideStore source:** `https://evropiani.com/apps.json`
 Add it under **Sources** and new versions arrive as updates.
 
 With a free Apple ID the app has to be re-signed every 7 days. SideStore and
@@ -175,7 +175,8 @@ it as the GitHub release `v<version>`, creating the release if it doesn't
 exist yet or replacing its IPA if it does. The build number is the workflow's
 run number.
 
-It then adds the release to the AltStore / SideStore source kept in a gist
+It then adds the release to the AltStore / SideStore source, kept in a gist that
+evropiani.com/apps.json copies
 ([evropiani.json](https://gist.github.com/evropiani/6e3a3c18525a228d03924674430c4d48),
 by `.github/scripts/build-source.py`, which lists every evropiani iOS app),
 when the repository has a `GIST_TOKEN` secret (a token with only the *gist*

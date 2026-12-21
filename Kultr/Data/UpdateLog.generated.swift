@@ -4,6 +4,43 @@
 let UPDATE_LOG_JSON = ####"""
 [
  {
+  "version": "2.3.3",
+  "date": "2026-12-21",
+  "sections": [
+   {
+    "title": "",
+    "lines": [
+     {
+      "kind": "text",
+      "text": "Kultr's new home is evropiani.com."
+     }
+    ]
+   },
+   {
+    "title": "Changed",
+    "lines": [
+     {
+      "kind": "bullet",
+      "text": "**Announcements come from evropiani.com.** The short notes Kultr shows now and then are read from the new site first, and from kultr.cc when it can't be reached."
+     },
+     {
+      "kind": "bullet",
+      "text": "**Website** in Settings → About opens [evropiani.com/Kultr](https://evropiani.com/Kultr/)."
+     }
+    ]
+   },
+   {
+    "title": "Good to know",
+    "lines": [
+     {
+      "kind": "bullet",
+      "text": "Getting updates through SideStore, AltStore or FlareStore? The source is now `https://evropiani.com/apps.json`. The old link keeps working."
+     }
+    ]
+   }
+  ]
+ },
+ {
   "version": "2.3.2",
   "date": "2026-12-10",
   "sections": [

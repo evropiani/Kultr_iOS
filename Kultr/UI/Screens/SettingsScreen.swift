@@ -3,7 +3,7 @@ import UIKit
 import UniformTypeIdentifiers
 
 private let ACCENTS = ["#ff7a3d", "#ffa733", "#f2613f", "#ff6b9a", "#ffd166", "#45d67a", "#2ec4b6", "#4cc9f0", "#7c8cff"]
-private let WEBSITE = "https://kultr.cc/"
+private let WEBSITE = "https://evropiani.com/Kultr/"
 private let DISCORD = "https://discord.com/users/319246364246540288"
 private let SOURCE = "https://github.com/evropiani/Kultr_iOS"
 
@@ -1268,7 +1268,7 @@ private struct AboutSection: View {
             }
             Section {
                 link("Source code", "chevron.left.forwardslash.chevron.right", "github.com/evropiani/Kultr_iOS", SOURCE)
-                link("Website", "globe", "kultr.cc", WEBSITE)
+                link("Website", "globe", "evropiani.com", WEBSITE)
                 link("Get in touch", "bubble.left.and.bubble.right.fill", "Questions, ideas, or something broken: @evropiani on Discord", DISCORD)
             }
         }
