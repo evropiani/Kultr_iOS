@@ -15,12 +15,16 @@ on:
         type: choice
         options: [macos-15, macos-15-intel]
         default: macos-15
+      screenshots:
+        description: "Only take simulator screenshots (to the ci-screenshots branch), no release"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
 
 concurrency:
-  group: ios-${{ github.ref }}
+  group: ios-${{ github.ref }}${{ inputs.screenshots && '-screenshots' || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -46,7 +50,7 @@ jobs:
         shell: bash
 
       - name: Build (simulator, debug)
-        if: github.ref != 'refs/heads/main'
+        if: github.ref != 'refs/heads/main' || inputs.screenshots
         run: |
           set -o pipefail
           xcodebuild build \
@@ -102,16 +106,52 @@ jobs:
           echo "iPhone: $RESULT, laptop: $PEER_RESULT" | tee shots/connect.txt
           [ "$RESULT" = ok ] && [ "$PEER_RESULT" = ok ]
 
+      # The screenshots show Kultr's demo library (music, covers and names
+      # made by Kultr's scripts/demo/library.py, so all free to use) on a
+      # Navidrome started here, not the public demo server.
+      - uses: actions/setup-python@v5
+        if: (github.ref != 'refs/heads/main' || inputs.screenshots) && !contains(github.event.head_commit.message, '[no gallery]')
+        with:
+          python-version: "3.12"
+
+      - name: Demo library scripts
+        if: (github.ref != 'refs/heads/main' || inputs.screenshots) && !contains(github.event.head_commit.message, '[no gallery]')
+        run: |
+          mkdir -p demo
+          for f in library.py seed.py server.sh; do
+            curl -fsSL --retry 3 -o "demo/$f" "https://raw.githubusercontent.com/evropiani/Kultr/main/scripts/demo/$f"
+          done
+          chmod +x demo/server.sh
+
+      - name: Demo library
+        id: library
+        if: (github.ref != 'refs/heads/main' || inputs.screenshots) && !contains(github.event.head_commit.message, '[no gallery]')
+        uses: actions/cache@v4
+        with:
+          path: demo-music
+          key: demo-music-${{ hashFiles('demo/library.py') }}
+
+      - name: Demo server
+        if: (github.ref != 'refs/heads/main' || inputs.screenshots) && !contains(github.event.head_commit.message, '[no gallery]')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -d demo-music ]; then
+            pip install --quiet numpy soundfile mutagen pillow
+            python demo/library.py demo-music > /dev/null
+          fi
+          demo/server.sh demo-music 4534
+
       - name: Screenshots in the simulator
         # A commit message with [no gallery] in it saves twenty minutes.
-        if: github.ref != 'refs/heads/main' && !contains(github.event.head_commit.message, '[no gallery]')
+        if: (github.ref != 'refs/heads/main' || inputs.screenshots) && !contains(github.event.head_commit.message, '[no gallery]')
         continue-on-error: true
         timeout-minutes: 30
         run: |
           set -x
           mkdir -p shots
           xcrun simctl list runtimes > shots/runtimes.txt || true
-          curl -sS -m 20 "https://demo.navidrome.org/rest/ping?u=demo&p=demo&v=1.16.1&c=kultr-ci&f=json" > shots/ping.txt 2>&1 || true
+          curl -sS -m 20 "http://127.0.0.1:4534/rest/ping?u=demo&p=demo&v=1.16.1&c=kultr-ci&f=json" > shots/ping.txt 2>&1 || true
           pick() { python3 .github/scripts/pick-simulator.py "$1"; }
           # shoot <runtime> <prefix> <screens...>
           shoot() {
@@ -130,7 +170,7 @@ jobs:
               xcrun simctl terminate "$UDID" app.kultr.ios || true
               DATA=$(xcrun simctl get_app_container "$UDID" app.kultr.ios data 2>/dev/null || true)
               [ -n "$DATA" ] && rm -f "$DATA/Documents/kultr-ready-$screen"
-              SIMCTL_CHILD_KULTR_DEMO_SERVER=https://demo.navidrome.org SIMCTL_CHILD_KULTR_SCREEN=$screen SIMCTL_CHILD_KULTR_LOOK=${LOOK:-dark} xcrun simctl launch "$UDID" app.kultr.ios
+              SIMCTL_CHILD_KULTR_DEMO_SERVER=http://127.0.0.1:4534 SIMCTL_CHILD_KULTR_DEMO_LABEL="Living room" SIMCTL_CHILD_KULTR_SEARCH=light SIMCTL_CHILD_KULTR_SCREEN=$screen SIMCTL_CHILD_KULTR_LOOK=${LOOK:-dark} xcrun simctl launch "$UDID" app.kultr.ios
               DATA=$(xcrun simctl get_app_container "$UDID" app.kultr.ios data)
               for i in $(seq 1 $wait); do
                 [ -f "$DATA/Documents/kultr-ready-$screen" ] && break
@@ -146,7 +186,7 @@ jobs:
           LOOK=light shoot 26 "light-" home library albums album artist player settings mini found recap whatsnew stations playlist
 
       - name: Publish screenshots
-        if: always() && github.ref != 'refs/heads/main'
+        if: always() && (github.ref != 'refs/heads/main' || inputs.screenshots)
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -160,7 +200,7 @@ jobs:
           git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-screenshots
 
       - name: Build unsigned IPA (release)
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && !inputs.screenshots
         run: |
           set -o pipefail
           xcodebuild build \
@@ -205,14 +245,14 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload IPA artifact
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && !inputs.screenshots
         uses: actions/upload-artifact@v4
         with:
           name: Kultr-ipa
           path: out/Kultr.ipa
 
       - name: Publish release
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && !inputs.screenshots
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -242,7 +282,7 @@ jobs:
       # iOS app. Needs the GIST_TOKEN secret (a token with only the "gist"
       # scope).
       - name: Update the AltStore source
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && !inputs.screenshots
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GIST_TOKEN: ${{ secrets.GIST_TOKEN }}

@@ -31,7 +31,7 @@ enum ScreenshotDriver {
                     serverUrl: server,
                     username: env["KULTR_DEMO_USER"] ?? "demo",
                     password: env["KULTR_DEMO_PASS"] ?? "demo",
-                    label: "Navidrome demo",
+                    label: env["KULTR_DEMO_LABEL"] ?? "Navidrome demo",
                     authMode: .token
                 )
                 if let error = await graph.auth.login(input) {
@@ -67,7 +67,7 @@ enum ScreenshotDriver {
         case "found":
             // Search with something typed: the field in the bar, results above it.
             actions.selectTab(.search)
-            graph.ui.searchQuery = "love"
+            graph.ui.searchQuery = ProcessInfo.processInfo.environment["KULTR_SEARCH"] ?? "love"
         case "settings": actions.selectTab(.settings)
         case "stats": actions.navigate(.stats)
         case "recap":
@@ -85,7 +85,7 @@ enum ScreenshotDriver {
         case "command":
             // A command typed into Search: its row sits above the results.
             actions.selectTab(.search)
-            graph.ui.searchQuery = "shuffle love"
+            graph.ui.searchQuery = "shuffle \(ProcessInfo.processInfo.environment["KULTR_SEARCH"] ?? "love")"
         case "crates", "crate":
             // A crate of the newest albums, with a note and a tag on the first, so the pages have something in them.
             if graph.crates.all.isEmpty {
