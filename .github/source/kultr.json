@@ -5,36 +5,36 @@
   "localizedDescription": "Kultr is a modern, minimalist client for Navidrome and other Subsonic-compatible servers.\n\n• Your whole library, mirrored on the phone: browsing and search are instant and work offline.\n• Two real decks: crossfades with a choice of curves, gapless albums, or a clean cut.\n• InjeKt: tracks are analysed on the phone for tempo, beats, key and structure, then blended on the downbeat with a bass swap and a filter sweep, for an endless mix.\n• Karousel: tap shuffle twice, and when the queue runs out, music like what was playing keeps coming.\n• Downloads for offline listening, at the bitrate you choose.\n• Liquid glass on iOS 26, AirPlay, lock screen and Control Center, and a Now Playing widget.\n• Every play is sent to your server, so \"played recently\" is the same on all your devices.\n• Stations: endless mixes from your own library by tempo, energy, key, genre or decade, chosen on a glass dial.\n• Energy planner: draw how the next hour should feel and get a set that follows the line.\n• Search that does things: \"play Night Drive\", \"sleep in 30 minutes\", \"plan an hour\", with Apple Intelligence where it's on.\n• Crates, notes and tags, a monthly recap, and Kultr Studio to make the look and the player your own, with widgets on Home.\n• Several servers, lyrics, favourites, ratings, playlists, internet radio, equaliser, sleep timer.\n\nFree and open source: github.com/evropiani/Kultr_iOS",
   "screenshots": [
     {
-      "imageURL": "https://raw.githubusercontent.com/evropiani/Kultr_iOS/main/docs/screenshots/1-home.jpg",
+      "imageURL": "https://raw.githubusercontent.com/evropiani/Kultr_iOS/main/docs/screenshots/1-home.jpg?v=2026-12-22",
       "width": 1206,
       "height": 2622
     },
     {
-      "imageURL": "https://raw.githubusercontent.com/evropiani/Kultr_iOS/main/docs/screenshots/2-album.jpg",
+      "imageURL": "https://raw.githubusercontent.com/evropiani/Kultr_iOS/main/docs/screenshots/2-album.jpg?v=2026-12-22",
       "width": 1206,
       "height": 2622
     },
     {
-      "imageURL": "https://raw.githubusercontent.com/evropiani/Kultr_iOS/main/docs/screenshots/3-library.jpg",
+      "imageURL": "https://raw.githubusercontent.com/evropiani/Kultr_iOS/main/docs/screenshots/3-library.jpg?v=2026-12-22",
       "width": 1206,
       "height": 2622
     },
     {
-      "imageURL": "https://raw.githubusercontent.com/evropiani/Kultr_iOS/main/docs/screenshots/4-search.jpg",
+      "imageURL": "https://raw.githubusercontent.com/evropiani/Kultr_iOS/main/docs/screenshots/4-search.jpg?v=2026-12-22",
       "width": 1206,
       "height": 2622
     },
     {
-      "imageURL": "https://raw.githubusercontent.com/evropiani/Kultr_iOS/main/docs/screenshots/5-player.jpg",
+      "imageURL": "https://raw.githubusercontent.com/evropiani/Kultr_iOS/main/docs/screenshots/5-player.jpg?v=2026-12-22",
       "width": 1206,
       "height": 2622
     }
   ],
   "screenshotURLs": [
-    "https://raw.githubusercontent.com/evropiani/Kultr_iOS/main/docs/screenshots/1-home.jpg",
-    "https://raw.githubusercontent.com/evropiani/Kultr_iOS/main/docs/screenshots/2-album.jpg",
-    "https://raw.githubusercontent.com/evropiani/Kultr_iOS/main/docs/screenshots/3-library.jpg",
-    "https://raw.githubusercontent.com/evropiani/Kultr_iOS/main/docs/screenshots/4-search.jpg",
-    "https://raw.githubusercontent.com/evropiani/Kultr_iOS/main/docs/screenshots/5-player.jpg"
+    "https://raw.githubusercontent.com/evropiani/Kultr_iOS/main/docs/screenshots/1-home.jpg?v=2026-12-22",
+    "https://raw.githubusercontent.com/evropiani/Kultr_iOS/main/docs/screenshots/2-album.jpg?v=2026-12-22",
+    "https://raw.githubusercontent.com/evropiani/Kultr_iOS/main/docs/screenshots/3-library.jpg?v=2026-12-22",
+    "https://raw.githubusercontent.com/evropiani/Kultr_iOS/main/docs/screenshots/4-search.jpg?v=2026-12-22",
+    "https://raw.githubusercontent.com/evropiani/Kultr_iOS/main/docs/screenshots/5-player.jpg?v=2026-12-22"
   ]
 }
