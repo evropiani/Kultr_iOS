@@ -109,8 +109,6 @@ jobs:
             $LOCKED \
             CODE_SIGNING_ALLOWED=NO \
             | tee build.log | grep -E "error:|warning: unre|BUILD (SUCCEEDED|FAILED)" || true
-          grep -rhn -B12 -A45 "func toECDSASignature" build/SourcePackages/checkouts/swift-nio-ssh/Sources || true  # check once
-          (cd build/SourcePackages/checkouts/swift-nio-ssh && git log -3 --format='%H %s' && grep -rln "ECDSASignatureHelper" Sources Tests) || true  # check once
           if [ -n "${RELOCK:-}" ]; then
             echo "== $LOCK"
             cat "$LOCK" || true
