@@ -18,7 +18,11 @@ final class ConnectTests: XCTestCase {
         "linkSealed": "lq_Kz6U7FVrxQAAcXUo8i1K-DO3YRKIt0EwuisNpjuv4wSKXsw0gKpyENkWFYgGgxYqGBlPl2i3vVMHnxkqqFTAGUB3XWZfM",
         "askerPub": "BNXpapSLlivzZYDp4atw52-qEFDEb1TQ_hThrWeK3B0_geV8Z4TVngYgpnYEXx2cHsKUnQhCxtZfrgK4gutHvqE",
         "giverPub": "BE4vkm59Jj8SnKOKrVvOFSkSx_zvUeS7wcuzoy2MMG4Ir7ZMQfPT-0r--RSXJo5q2TcFvnDJD25Ug8unkE8zQKE",
-        "number": "4333",
+        "r": "9Je4WrvLezOlU9cOWHEV5A",
+        "question": "vF-s2fGF8XBC8Tpy-GS4iTRTqJXMvuCmuFnSImIFAgc",
+        "step": 2966666,
+        "answer": "8tlDDP3HAuAwaj0LVgUi_OQWDTtED1FcEPkzQAN9WSE",
+        "number": "749310",
         "boxed": {
             "s": "group secret",
             "p": "link key"
@@ -32,7 +36,8 @@ final class ConnectTests: XCTestCase {
 
     private struct Vectors: Decodable {
         struct Handover: Decodable, Equatable { let s: String; let p: String }
-        let room, sealed, linkSealed, askerPub, giverPub, number, box, code, codeRoom, codeLinkKey: String
+        let room, sealed, linkSealed, askerPub, giverPub, r, question, answer, number, box, code, codeRoom, codeLinkKey: String
+        let step: Int
         let message: ConnectMessage
         let boxed: Handover
     }
@@ -66,12 +71,53 @@ final class ConnectTests: XCTestCase {
         let v = try vectors
         let asker = try P256.KeyAgreement.PrivateKey(rawRepresentation: seed("asker"))
         XCTAssertEqual(ConnectCrypto.publicText(asker), v.askerPub)
-        XCTAssertEqual(ConnectCrypto.checkNumber(v.askerPub), v.number)
         let opened = try ConnectCrypto.open(box: v.box, giver: v.giverPub, for: "device-1", with: asker)
         XCTAssertEqual(try JSONDecoder().decode(Vectors.Handover.self, from: opened), v.boxed)
         XCTAssertThrowsError(try ConnectCrypto.open(box: v.box, giver: v.giverPub, for: "device-2", with: asker))
         let made = try ConnectCrypto.box(for: "a", asker: v.askerPub, Data("hello".utf8))
         XCTAssertEqual(try ConnectCrypto.open(box: made.box, giver: made.pub, for: "a", with: asker), Data("hello".utf8))
+    }
+
+    func testNumbersNobodyCanChoose() throws {
+        let v = try vectors
+        let r = try XCTUnwrap(ConnectCrypto.bytes(base64url: v.r))
+        XCTAssertEqual(ConnectCrypto.commitment(v.askerPub, r), v.question)
+        let answer = ConnectCrypto.checkAnswer(seed("group"), v.question, step: v.step)
+        XCTAssertEqual(ConnectCrypto.base64url(answer), v.answer)
+        XCTAssertEqual(ConnectCrypto.checkNumber(v.question, r, answer), v.number)
+        XCTAssertEqual(ConnectCrypto.showNumber(v.number), "749 310")
+        // Another group, another time and another key give something else.
+        XCTAssertNotEqual(ConnectCrypto.checkAnswer(seed("other"), v.question, step: v.step), answer)
+        XCTAssertNotEqual(ConnectCrypto.checkAnswer(seed("group"), v.question, step: v.step + 1), answer)
+        XCTAssertNotEqual(ConnectCrypto.commitment(v.giverPub, r), v.question)
+    }
+
+    func testTheDoorIsntRushed() {
+        var keeper = Doorkeeper()
+        let start = Date(timeIntervalSince1970: Double(Doorkeeper.step(at: Date(timeIntervalSince1970: 1_780_000_000))) * 600)
+        for i in 0..<Doorkeeper.questions { XCTAssertTrue(keeper.hears("q\(i)", now: start.addingTimeInterval(Double(i) / 1000))) }
+        XCTAssertFalse(keeper.hears("one more", now: start + 1))
+        XCTAssertTrue(keeper.hears("q3", now: start + 1), "asking the same again is free")
+        XCTAssertTrue(keeper.hears("one more", now: start + 600.5), "after a while there is room again")
+        let step = Doorkeeper.step(at: start)
+        XCTAssertTrue(Doorkeeper.timely(step, now: start + 600) && Doorkeeper.timely(step, now: start - 0.001))
+        XCTAssertFalse(Doorkeeper.timely(step, now: start + 1200) || Doorkeeper.timely(step, now: start - 600.001))
+        XCTAssertFalse(Doorkeeper.timely(.max) || Doorkeeper.timely(.min))
+    }
+
+    func testQuestionsAtTheDoorAreWhole() throws {
+        func fits(_ text: String) throws -> Bool { try JSONDecoder().decode(ConnectMessage.self, from: Data(text.utf8)).isComplete }
+        let v = try vectors
+        let ask = #""k":"ask","s":"x","n":1,"id":"d","name":"Phone","os":"ios""#
+        XCTAssertTrue(try fits(#"{\#(ask),"q":"\#(v.question)"}"#))
+        XCTAssertTrue(try fits(#"{\#(ask),"q":"\#(v.question)","pub":"\#(v.askerPub)","r":"\#(v.r)","t":2966666}"#))
+        XCTAssertFalse(try fits(#"{\#(ask),"q":"\#(v.question)","pub":"\#(v.askerPub)"}"#))
+        XCTAssertFalse(try fits(#"{\#(ask),"q":"short"}"#))
+        XCTAssertFalse(try fits(#"{\#(ask)}"#))
+        XCTAssertTrue(try fits(#"{\#(ask),"pub":"\#(v.askerPub)"}"#), "an old Kultr, to say that it is one")
+        XCTAssertTrue(try fits(#"{"k":"check","s":"x","n":1,"to":"d","q":"\#(v.question)","t":1,"a":"\#(v.answer)"}"#))
+        XCTAssertFalse(try fits(#"{"k":"check","s":"x","n":1,"to":"d","q":"\#(v.question)","t":1,"a":"\#(v.answer)="}"#))
+        XCTAssertFalse(try fits(#"{"k":"deny","s":"x","n":1,"to":"d"}"#))
     }
 
     func testCodes() throws {

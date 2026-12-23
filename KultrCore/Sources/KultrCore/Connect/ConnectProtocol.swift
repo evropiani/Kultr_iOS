@@ -176,6 +176,15 @@ struct ConnectMessage: Codable, Equatable {
     var why: String?
     var box: String?
 
+    // ask, check, allow, deny
+    /** Which question to be let in it is about. Absent from Kultr up to 2.4, which can't be let in any more. */
+    var q: String?
+    /** The 16 random bytes `q` was made from, shown together with `pub` once a linked device has answered. */
+    var r: String?
+    /** When the answer was given, and the answer: 32 bytes only the group's devices can work out. */
+    var t: Int?
+    var a: String?
+
     init(_ kind: String) { k = kind }
 
     private enum CodingKeys: String, CodingKey {
@@ -183,7 +192,7 @@ struct ConnectMessage: Codable, Equatable {
         case repeats = "repeat"
         case src, song, from, songs, on, to, c
         case order = "do"
-        case dest, at, play, ok, missing, why, box
+        case dest, at, play, ok, missing, why, box, q, r, t, a
     }
 
     /** Only linked devices can make a message, but a newer Kultr may say things this one doesn't know. */
@@ -191,13 +200,20 @@ struct ConnectMessage: Codable, Equatable {
         guard !s.isEmpty else { return false }
         let songsFit = (songs?.count ?? Int.max) <= ConnectProtocol.window
         switch k {
-        case "hello", "ask": return id != nil && name != nil && os != nil && pub != nil
+        case "hello": return id != nil && name != nil && os != nil && pub != nil
+        case "ask":
+            guard id != nil, name != nil, os != nil else { return false }
+            guard q != nil else { return pub != nil }
+            return Self.isKey(q, 43) && (pub == nil || (Self.isKey(r, 22) && t != nil))
+        case "check": return to != nil && Self.isKey(q, 43) && Self.isKey(a, 43) && t != nil
         case "state": return p != nil && repeats != nil && src != nil && i != nil && total != nil && pos != nil && dur != nil
         case "queue": return from != nil && total != nil && i != nil && songsFit
         case "watch": return on != nil
         case "done": return to != nil && c != nil && ok != nil
-        case "moved", "allow": return to != nil && pub != nil && box != nil
-        case "removed", "deny": return to != nil
+        case "moved": return to != nil && pub != nil && box != nil
+        case "allow": return to != nil && q != nil && pub != nil && box != nil
+        case "removed": return to != nil
+        case "deny": return to != nil && q != nil
         case "cmd":
             guard to != nil, c != nil, let order else { return false }
             switch order {
@@ -212,6 +228,11 @@ struct ConnectMessage: Codable, Equatable {
             }
         default: return false
         }
+    }
+
+    private static func isKey(_ text: String?, _ letters: Int) -> Bool {
+        guard let text = text?.utf8, text.count == letters else { return false }
+        return text.allSatisfy { (0x30...0x39).contains($0) || (0x41...0x5A).contains($0) || (0x61...0x7A).contains($0) || $0 == 0x2D || $0 == 0x5F }
     }
 
     // ---------------------------------------------------------- orders --

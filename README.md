@@ -176,9 +176,13 @@ zip -qry Kultr.ipa Payload
 
 Bump `MARKETING_VERSION` in `Kultr.xcodeproj/project.pbxproj`, add notes as
 `.github/release-notes/v<version>.md`, and push to `main`. The **iOS** workflow runs the core tests, builds the IPA and publishes
-it as the GitHub release `v<version>`, creating the release if it doesn't
-exist yet or replacing its IPA if it does. The build number is the workflow's
-run number.
+it as the GitHub release `v<version>`. A version that is out already is only
+checked, never replaced. The build number is the workflow's run number.
+
+The outside packages are locked to the versions in
+`Kultr.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved`.
+After changing them in the project, start the workflow on a branch with
+`relock` and commit the file it prints.
 
 It then adds the release to the AltStore / SideStore source, kept in a gist that
 evropiani.com/apps.json copies

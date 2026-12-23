@@ -82,12 +82,41 @@ enum ConnectCrypto {
         base64url(key.publicKey.x963Representation)
     }
 
-    /** Four digits both screens show while a device asks to be let in, so you can see it is the same one. */
-    static func checkNumber(_ pub: String) -> String {
-        let digest = Array(SHA256.hash(data: bytes(base64url: pub) ?? Data()))
-        let number = (Int(digest[0]) << 16 | Int(digest[1]) << 8 | Int(digest[2])) % 10000
-        return String(format: "%04d", number)
+    private static let check = "kultr/check/2"
+
+    /**
+     * What a device says before anything else when it asks to be let in: it
+     * ties the device to its key and to `r` (16 random bytes) without showing
+     * them.
+     */
+    static func commitment(_ pub: String, _ r: Data) -> String {
+        base64url(Data(SHA256.hash(data: (bytes(base64url: pub) ?? Data()) + r)))
     }
+
+    /**
+     * The group's answer to it. Only a device that has the group's `secret`
+     * can work it out, and only for this while (`step`), so nobody can collect
+     * answers beforehand. The same on every device of the group.
+     */
+    static func checkAnswer(_ secret: Data, _ q: String, step: Int) -> Data {
+        let time = withUnsafeBytes(of: Int64(step).bigEndian) { Data($0) }
+        return hkdf(secret, info: check, salt: (bytes(base64url: q) ?? Data()) + time).withUnsafeBytes { Data($0) }
+    }
+
+    /**
+     * Six digits both screens show, so you can see it is the same device. When
+     * the asking device had to settle on its key it couldn't know the answer,
+     * and the answer was given before the key was shown: nobody in between
+     * gets to try keys until the number fits.
+     */
+    static func checkNumber(_ q: String, _ r: Data, _ answer: Data) -> String {
+        let digest = SHA256.hash(data: Data(check.utf8) + (bytes(base64url: q) ?? Data()) + r + answer)
+        let number = digest.prefix(4).reduce(UInt32(0)) { $0 << 8 | UInt32($1) } % 1_000_000
+        return String(format: "%06d", Int(number))
+    }
+
+    /** 123 456 */
+    static func showNumber(_ number: String) -> String { "\(number.prefix(3)) \(number.dropFirst(3))" }
 
     // ----------------------------------------------------------- codes --
 

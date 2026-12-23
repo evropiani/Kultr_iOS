@@ -8,6 +8,8 @@ enum DevicePhase {
     case connecting
     /** Waiting for a linked device to let this one in. */
     case asking
+    /** Let in, says a device: the person has to say whether that was them. */
+    case confirming
     case denied
     /** The phone's own music, and no device linked yet. */
     case unlinked
@@ -34,10 +36,14 @@ struct LinkedDevice: Identifiable, Equatable {
 
 /** A device asking to be let in. */
 struct JoinRequest: Identifiable, Equatable {
-    let id: String
+    /** Which question this is: a device that asks twice is two of them. */
+    let q: String
+    let device: String
     let name: String
     let os: String
     let number: String
+
+    var id: String { q }
 }
 
 struct KnownDevice: Codable, Equatable, Identifiable {
@@ -121,7 +127,33 @@ final class DeviceCenter {
     private struct Door {
         let line: MessengerLine
         let lock: ConnectLock
+        /** The device, its public key, and the connection it asked through. */
+        let id: String
         let pub: String
+        let from: String
+    }
+
+    /** This device's question to be let in, and what has come of it. */
+    private final class Question {
+        let lock: ConnectLock
+        /** Found through the Navidrome account, or with a code. */
+        let account: Bool
+        let keys = P256.KeyAgreement.PrivateKey()
+        let r = ConnectCrypto.randomBytes(16)
+        let pub: String
+        let q: String
+        let session = ConnectCrypto.newSession()
+        var count = 0
+        /** The first answer. */
+        var check: ConnectMessage?
+        var checkedAt = Date.distantPast
+
+        init(lock: ConnectLock, account: Bool) {
+            self.lock = lock
+            self.account = account
+            pub = ConnectCrypto.publicText(keys)
+            q = ConnectCrypto.commitment(pub, r)
+        }
     }
 
     /** A song of the controlled device's queue as shown here. */
@@ -136,6 +168,7 @@ final class DeviceCenter {
 
     private static let saveKey = "devices.saved"
     private static let answerSeconds = 2.5
+    private static let silentSeconds = 8.0
     private static let orderSeconds = 8.0
     /** Orders that start music wait for it to load. */
     private static let loadSeconds = 25.0
@@ -153,6 +186,8 @@ final class DeviceCenter {
     private(set) var number: String?
     /** Whether anyone is there to let it in. */
     private(set) var company = false
+    /** Someone is there, but it doesn't answer: an older Kultr. */
+    private(set) var unanswered = false
     private(set) var devices: [LinkedDevice] = []
     private(set) var known: [KnownDevice] = []
     private(set) var requests: [JoinRequest] = []
@@ -179,9 +214,18 @@ final class DeviceCenter {
     /** How often this device has looked around, and the last look each device answered. */
     @ObservationIgnored private var looks = 0
     @ObservationIgnored private var answered: [String: Int] = [:]
+    /** Who waits to be let in, by question. */
     @ObservationIgnored private var doors: [String: Door] = [:]
-    /** Devices just refused aren't asked about again right away. */
-    @ObservationIgnored private var refused: [String: Date] = [:]
+    /** Questions that were refused aren't shown again. */
+    @ObservationIgnored private var refused: Set<String> = []
+    /** Counts the questions in the group's own room, across reconnects, and those asked with a code. */
+    @ObservationIgnored private var keeper = Doorkeeper()
+    @ObservationIgnored private var codeKeeper = Doorkeeper()
+    @ObservationIgnored private var oldKultrAt = Date.distantPast
+    @ObservationIgnored private var question: Question?
+    @ObservationIgnored private var silent: Task<Void, Never>?
+    /** A group this device was let into, until the person says that it was them, and the turn that was in. */
+    @ObservationIgnored private var offered: (group: DeviceGroup, turn: Int)?
     @ObservationIgnored private var codeLine: MessengerLine?
     @ObservationIgnored private var codeTimer: Task<Void, Never>?
 
@@ -317,10 +361,14 @@ final class DeviceCenter {
         line = nil
         me = nil
         group = nil
+        offered = nil
+        question = nil
+        doors = [:]
         watchers = []
         phase = .off
         number = nil
         company = false
+        unanswered = false
         devices = []
         known = []
         requests = []
@@ -408,8 +456,10 @@ final class DeviceCenter {
         let keys = P256.KeyAgreement.PrivateKey()
         line?.close()
         me = nil
+        doors = [:]
         phase = .connecting
         number = nil
+        unanswered = false
         devices = []
         requests = []
         line = MessengerLine(room: lock.room, events: .init(
@@ -427,6 +477,7 @@ final class DeviceCenter {
             message: { [weak self] from, sealed in self?.receive(from, sealed) },
             left: { [weak self] in
                 self?.watchers.remove($0)
+                self?.forgetRequests(of: $0)
                 self?.gone($0)
             },
             down: { [weak self] in
@@ -483,7 +534,7 @@ final class DeviceCenter {
     private func receive(_ from: String, _ sealed: String) {
         guard let me, let line else { return }
         if me.link.fits(sealed) {
-            if let message = me.link.read(sealed) { heardAtTheDoor(message, line: line, lock: me.link) }
+            if let message = me.link.read(sealed) { heardAtTheDoor(from, message, line: line, lock: me.link) }
             return
         }
         guard let message = me.lock.read(sealed), message.n > me.heard[message.s] ?? 0 else { return }
@@ -586,100 +637,226 @@ final class DeviceCenter {
 
     // ---------------------------------------------------- being let in --
 
-    /** Asks the devices in `room` to let this one in. */
+    /**
+     * Asks the devices in `room` to let this one in. First comes only a
+     * commitment to this device's key. A linked device answers it with
+     * something only the group can work out, and out of both comes the number
+     * both screens show; docs/PLAY-ON-DEVICE.md says why.
+     */
     private func ask(room: String, key: Data, account: Bool) {
         let mine = turn
-        let lock = ConnectLock.link(room: room, key: key)
-        let keys = P256.KeyAgreement.PrivateKey()
-        let pub = ConnectCrypto.publicText(keys)
+        let asked = Question(lock: ConnectLock.link(room: room, key: key), account: account)
         line?.close()
         me = nil
         group = nil
+        question = asked
         phase = .asking
-        number = ConnectCrypto.checkNumber(pub)
+        number = nil
         company = false
+        unanswered = false
         devices = []
         requests = []
-        let session = ConnectCrypto.newSession()
-        var count = 0
         let knock = { [weak self] in
-            guard let self, mine == self.turn, self.phase == .asking else { return }
-            count += 1
-            var message = self.introduction("ask", pub: pub)
-            message.s = session
-            message.n = count
-            if let sealed = try? lock.seal(message) { self.line?.send(sealed) }
+            guard let self, self.isAsking(asked, mine) else { return }
+            // The answer only counts for a while. A new question brings a new number.
+            if asked.check != nil, Date().timeIntervalSince(asked.checkedAt) > 9 * 60 {
+                self.ask(room: room, key: key, account: account)
+            } else {
+                self.knock(asked, mine)
+            }
         }
         line = MessengerLine(room: room, events: .init(
             open: { [weak self] others in
-                self?.company = !others.isEmpty
+                guard let self, self.isAsking(asked, mine) else { return }
+                self.company = !others.isEmpty
                 knock()
             },
             message: { [weak self] _, sealed in
-                guard let self, mine == self.turn, let message = lock.read(sealed), message.k != "ask", message.to == self.saved.id else { return }
-                if message.k == "deny" {
-                    self.phase = .denied
-                    return
-                }
-                guard message.k == "allow", let giver = message.pub, let box = message.box,
-                      let given = try? ConnectCrypto.open(box: box, giver: giver, for: self.saved.id, with: keys),
-                      let handover = try? JSONDecoder().decode(Handover.self, from: given)
-                else { return }
-                let joined = DeviceGroup(secret: handover.s, link: handover.p, account: account)
-                // Only the account's own devices know the secret this room is made from.
-                if account && joined.room != room { return }
-                self.meet(joined)
-                self.graph.messages.success("This device is linked. Your devices are under “Play on device”.")
+                guard let self, self.isAsking(asked, mine), let answer = asked.lock.read(sealed) else { return }
+                self.heardAnswer(answer, to: asked, mine)
             },
             // Someone opened Kultr on another device: it hasn't heard the question.
             joined: { [weak self] _ in
-                self?.company = true
+                guard let self, self.isAsking(asked, mine) else { return }
+                self.company = true
                 knock()
             }
         ))
         if asleep { line?.pause() }
     }
 
-    private func heardAtTheDoor(_ message: ConnectMessage, line: MessengerLine, lock: ConnectLock) {
-        guard message.k == "ask", let id = message.id, let name = message.name, let os = message.os, let pub = message.pub else {
-            // Answered on another device.
-            requests.removeAll { $0.id == message.to }
-            return
+    private func isAsking(_ asked: Question, _ mine: Int) -> Bool { mine == turn && question === asked && phase == .asking }
+
+    private func knock(_ asked: Question, _ mine: Int) {
+        asked.count += 1
+        var message = ConnectMessage("ask")
+        message.s = asked.session
+        message.n = asked.count
+        message.id = saved.id
+        message.name = name
+        message.os = "ios"
+        message.q = asked.q
+        if let check = asked.check {
+            message.pub = asked.pub
+            message.r = ConnectCrypto.base64url(asked.r)
+            message.t = check.t
         }
-        if id == saved.id || refused[id] ?? .distantPast > Date() { return }
-        doors[id] = Door(line: line, lock: lock, pub: pub)
-        let request = JoinRequest(id: id, name: String(name.prefix(60)), os: os, number: ConnectCrypto.checkNumber(pub))
-        requests = Array((requests.filter { $0.id != id } + [request]).suffix(5))
+        if let sealed = try? asked.lock.seal(message) { line?.send(sealed) }
+        silent?.cancel()
+        guard asked.check == nil else { return }
+        silent = after(Self.silentSeconds) { [weak self] in
+            guard let self, self.isAsking(asked, mine), asked.check == nil, self.company else { return }
+            self.unanswered = true
+        }
     }
 
-    /** The answer to "Allow this device?" */
-    func answer(_ id: String, allow: Bool) {
-        let door = doors.removeValue(forKey: id)
-        requests.removeAll { $0.id == id }
+    private func heardAnswer(_ answer: ConnectMessage, to asked: Question, _ mine: Int) {
+        guard answer.to == saved.id, answer.q == asked.q else { return }
+        switch answer.k {
+        case "check":
+            // The first answer counts: another one can't change the number.
+            guard asked.check == nil, let given = ConnectCrypto.bytes(base64url: answer.a ?? "") else { return }
+            asked.check = answer
+            asked.checkedAt = Date()
+            number = ConnectCrypto.checkNumber(asked.q, asked.r, given)
+            unanswered = false
+            knock(asked, mine)
+        case "deny":
+            phase = .denied
+        case "allow":
+            // Nobody can have compared a number that wasn't shown yet.
+            guard let check = asked.check, let step = check.t, let giver = answer.pub, let box = answer.box,
+                  let given = try? ConnectCrypto.open(box: box, giver: giver, for: saved.id, with: asked.keys),
+                  let handover = try? JSONDecoder().decode(Handover.self, from: given)
+            else { return }
+            let joined = DeviceGroup(secret: handover.s, link: handover.p, account: asked.account)
+            // The number came from this group, and nobody in between.
+            guard ConnectCrypto.base64url(ConnectCrypto.checkAnswer(joined.secretBytes, asked.q, step: step)) == check.a else { return }
+            // Only the account's own devices know the secret this room is made from.
+            if asked.account && joined.room != asked.lock.room { return }
+            guard asked.account else {
+                // Whoever has the code is the device that showed it.
+                meet(joined)
+                linked()
+                return
+            }
+            // Everyone who can change the account's playlists could have led this
+            // device to a group of their own. Only the person knows better.
+            offered = (joined, mine)
+            line?.close()
+            line = nil
+            phase = .confirming
+        default:
+            break
+        }
+    }
+
+    private func linked() {
+        graph.messages.success("This device is linked. Your devices are under “Play on device”.")
+    }
+
+    /** The answer to "Did you just allow this device?" */
+    func confirmLink(_ yes: Bool) {
+        guard let (joined, mine) = offered else { return }
+        offered = nil
+        guard mine == turn, phase == .confirming else { return }
+        if yes {
+            meet(joined)
+            linked()
+            return
+        }
+        phase = .denied
+        graph.messages.show(
+            "Not linked. If none of your devices asked you, someone else can get into your Navidrome account: change its password.", .warning, long: true
+        )
+    }
+
+    private func closeRequests(_ questions: [String]) {
+        for q in questions { doors[q] = nil }
+        requests.removeAll { questions.contains($0.q) }
+    }
+
+    private func forgetRequests(of connection: String) {
+        closeRequests(doors.filter { $0.value.from == connection }.map(\.key))
+    }
+
+    private func heardAtTheDoor(_ from: String, _ message: ConnectMessage, line: MessengerLine, lock: ConnectLock) {
+        if message.k == "check" { return }
+        guard message.k == "ask" else {
+            // Answered on another device.
+            if let q = message.q, doors[q]?.id == message.to { closeRequests([q]) }
+            return
+        }
+        guard let id = message.id, let name = message.name.map({ String($0.prefix(60)) }), let os = message.os, let group, id != saved.id else { return }
+        guard let q = message.q else {
+            // Up to 2.4, a device in between could have made the numbers match.
+            if Date().timeIntervalSince(oldKultrAt) > 600 {
+                graph.messages.show("“\(name)” wants to be linked for “Play on device”, but its Kultr is too old. Update it first.", .warning, long: true)
+            }
+            oldKultrAt = Date()
+            return
+        }
+        guard !refused.contains(q), line === codeLine ? codeKeeper.hears(q) : keeper.hears(q) else { return }
+        guard let pub = message.pub else {
+            let step = Doorkeeper.step()
+            var answer = ConnectMessage("check")
+            answer.s = ConnectCrypto.newSession()
+            answer.n = 1
+            answer.to = id
+            answer.q = q
+            answer.t = step
+            answer.a = ConnectCrypto.base64url(ConnectCrypto.checkAnswer(group.secretBytes, q, step: step))
+            if let sealed = try? lock.seal(answer) { line.send(sealed, to: from) }
+            return
+        }
+        guard let r = ConnectCrypto.bytes(base64url: message.r ?? ""), let step = message.t,
+              Doorkeeper.timely(step), ConnectCrypto.commitment(pub, r) == q
+        else { return }
+        let number = ConnectCrypto.checkNumber(q, r, ConnectCrypto.checkAnswer(group.secretBytes, q, step: step))
+        // One for each connection, and none that pushes another off the screen.
+        closeRequests(doors.filter { $0.key != q && $0.value.from == from }.map(\.key))
+        if doors[q] == nil && doors.count >= Doorkeeper.waiting { return }
+        doors[q] = Door(line: line, lock: lock, id: id, pub: pub, from: from)
+        let request = JoinRequest(q: q, device: id, name: name, os: os, number: number)
+        if let at = requests.firstIndex(where: { $0.q == q }) {
+            requests[at] = request
+        } else {
+            requests.append(request)
+        }
+    }
+
+    /** The answer to "Allow this device?" about the question `q`. */
+    func answer(_ q: String, allow: Bool) {
+        let door = doors[q]
+        closeRequests([q])
         guard let door, let group else { return }
         var message = ConnectMessage(allow ? "allow" : "deny")
         message.s = ConnectCrypto.newSession()
         message.n = 1
-        message.to = id
+        message.to = door.id
+        message.q = q
         if allow {
             guard let value = try? JSONEncoder().encode(Handover(s: group.secret, p: group.link)),
-                  let made = try? ConnectCrypto.box(for: id, asker: door.pub, value)
+                  let made = try? ConnectCrypto.box(for: door.id, asker: door.pub, value)
             else { return }
             message.pub = made.pub
             message.box = made.box
         } else {
-            refused[id] = Date().addingTimeInterval(10)
+            refused.insert(q)
         }
         if let sealed = try? door.lock.seal(message) { door.line.send(sealed) }
-        // The code has done its work.
-        if allow && door.line === codeLine { hideCode() }
+        guard allow else { return }
+        if door.line === codeLine {
+            // The code has done its work.
+            hideCode()
+        } else {
+            // Through the account, the other end asks back.
+            graph.messages.show("Now confirm it on the other device.")
+        }
     }
 
     /** Leaves the question for another time, or another device. */
-    func ignoreRequests() {
-        for request in requests { doors[request.id] = nil }
-        requests = []
-    }
+    func ignoreRequests() { closeRequests(requests.map(\.q)) }
 
     // ------------------------------------------------------------- codes --
 
@@ -697,12 +874,14 @@ final class DeviceCenter {
             let link = await Task.detached { ConnectCrypto.link(ofCode: code) }.value
             guard mine == turn, self.code == code else { return }
             let lock = ConnectLock.link(room: link.room, key: link.key)
+            codeKeeper = Doorkeeper()
             codeLine = MessengerLine(room: link.room, events: .init(
                 open: { _ in },
-                message: { [weak self] _, sealed in
-                    guard let self, let line = self.codeLine, let message = lock.read(sealed) else { return }
-                    self.heardAtTheDoor(message, line: line, lock: lock)
-                }
+                message: { [weak self] from, sealed in
+                    guard let self, let line = self.codeLine, line.room == link.room, let message = lock.read(sealed) else { return }
+                    self.heardAtTheDoor(from, message, line: line, lock: lock)
+                },
+                left: { [weak self] in self?.forgetRequests(of: $0) }
             ))
             codeTimer = after(Self.codeSeconds) { [weak self] in self?.hideCode() }
         }
@@ -787,41 +966,52 @@ final class DeviceCenter {
      * that is connected is handed in a box only it can open; the removed one
      * is left with the old one. Devices that are off right now have to ask
      * again.
+     *
+     * The link in the account changes first: while it still leads to the old
+     * room, the removed device would find its way back to whoever comes there.
      */
     func removeDevice(_ id: String) {
         guard let profile, let group, me != nil else { return }
-        if controlling == id { letGo() }
         let next = DeviceGroup.new(account: group.account)
         guard let value = try? JSONEncoder().encode(Handover(s: next.secret, p: next.link)) else { return }
-        for device in devices {
-            var message = ConnectMessage(device.id == id ? "removed" : "moved")
-            message.to = device.id
-            if device.id != id {
-                guard let made = try? ConnectCrypto.box(for: device.id, asker: device.pub, value) else { continue }
-                message.pub = made.pub
-                message.box = made.box
-            }
-            say(message, to: device.connection)
-        }
-        let kept = Set(devices.map(\.id)).subtracting([id])
-        saved.known[profile.id] = (saved.known[profile.id] ?? []).filter { kept.contains($0.id) }
-        save()
-        known = saved.known[profile.id] ?? []
-        turn += 1
+        let client = graph.auth.client
         let mine = turn
-        phase = .connecting
         Task {
-            // The messages above are still on their way out.
-            try? await Task.sleep(nanoseconds: 400_000_000)
-            if next.account, let client = graph.auth.client {
+            if next.account {
                 do {
+                    guard let client else { throw URLError(.notConnectedToInternet) }
                     let links = try await client.findLinks()
                     try await client.writeLink(room: next.room, key: next.linkBytes, playlistId: links.first?.playlistId)
                 } catch {
-                    graph.messages.show("Your server couldn't be reached, so devices that are off right now may need a code to link again.", .warning, long: true)
+                    graph.messages.show("Your server couldn't be reached, so the device wasn't removed. Try again when it answers.", .warning, long: true)
+                    return
                 }
             }
-            if mine == turn { meet(next) }
+            // Kept at once: from here on nobody else has the new secret.
+            saveGroup(next, profile.id)
+            // Another library was picked meanwhile, or the switch turned off.
+            guard mine == turn, self.group == group else { return }
+            if controlling == id { letGo() }
+            for device in devices {
+                var message = ConnectMessage(device.id == id ? "removed" : "moved")
+                message.to = device.id
+                if device.id != id {
+                    guard let made = try? ConnectCrypto.box(for: device.id, asker: device.pub, value) else { continue }
+                    message.pub = made.pub
+                    message.box = made.box
+                }
+                say(message, to: device.connection)
+            }
+            let kept = Set(devices.map(\.id)).subtracting([id])
+            saved.known[profile.id] = (saved.known[profile.id] ?? []).filter { kept.contains($0.id) }
+            save()
+            known = saved.known[profile.id] ?? []
+            turn += 1
+            let then = turn
+            phase = .connecting
+            // The messages above are still on their way out.
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            if then == turn { meet(next) }
         }
     }
 

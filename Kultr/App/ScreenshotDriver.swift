@@ -171,8 +171,8 @@ enum ScreenshotDriver {
         guard await wait(30, { devices.phase == .ready }) else { return "not connected: \(devices.phase)" }
         guard await wait(60, { !devices.requests.isEmpty }), let request = devices.requests.first else { return "nobody asked" }
         await picture("ask")
-        devices.answer(request.id, allow: true)
-        guard await wait(20, { devices.devices.contains { $0.id == request.id } }) else { return "the laptop didn't come in" }
+        devices.answer(request.q, allow: true)
+        guard await wait(20, { devices.devices.contains { $0.id == request.device } }) else { return "the laptop didn't come in" }
 
         // Being controlled: the laptop turns the volume down, and up again when it is done.
         guard await wait(120, { player.volume == 40 }), await wait(60, { player.volume == 100 }) else { return "the laptop didn't finish" }
@@ -182,8 +182,8 @@ enum ScreenshotDriver {
         devices.sheetOpen = true
         await picture("sheet")
         devices.sheetOpen = false
-        devices.playOn(request.id)
-        guard await wait(20, { devices.controlling == request.id && player.state.isPlaying }) else { return "the music didn't move" }
+        devices.playOn(request.device)
+        guard await wait(20, { devices.controlling == request.device && player.state.isPlaying }) else { return "the music didn't move" }
         guard !player.ownState.isActive else { return "still playing here as well" }
         guard player.state.queue.map(\.song.id) == ["s1", "s2", "s3", "s5", "s4"], player.state.index == 2 else {
             return "wrong queue: \(player.state.queue.map(\.song.id)) at \(player.state.index)"

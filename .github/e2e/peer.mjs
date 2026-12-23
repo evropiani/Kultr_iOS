@@ -4,17 +4,19 @@
  * app in the simulator through the pretend Navidrome, asks to be let in,
  * controls it, and is then controlled by it.
  *
- *     node peer.mjs http://127.0.0.1:4533 [wss://messenger]
+ *     node peer.mjs http://127.0.0.1:4533 [ios] [wss://messenger]
  */
 import assert from 'node:assert/strict'
 import { createCipheriv, createDecipheriv, createECDH, createHash, hkdfSync, randomBytes } from 'node:crypto'
 
 const navidrome = process.argv[2]
-const messenger = process.argv[3] ?? 'wss://kultr-messenger.evropiani.workers.dev'
+const os = process.argv[3] ?? 'ios'
+const messenger = process.argv[4] ?? 'wss://kultr-messenger.evropiani.workers.dev'
 
 const b64 = (bytes) => Buffer.from(bytes).toString('base64url')
 const raw = (text) => Buffer.from(text, 'base64url')
 const derive = (secret, info, salt = Buffer.alloc(0)) => Buffer.from(hkdfSync('sha256', secret, salt, info, 32))
+const sha256 = (...parts) => createHash('sha256').update(Buffer.concat(parts)).digest()
 
 function encrypt(key, text, context) {
   const nonce = randomBytes(12)
@@ -58,6 +60,11 @@ const session = b64(randomBytes(9))
 let count = 0
 const curve = createECDH('prime256v1')
 const pub = b64(curve.generateKeys())
+// Ties this device to its key before the app answers, without showing the key.
+const r = randomBytes(16)
+const q = b64(sha256(raw(pub), r))
+let check = null
+let number = null
 let groupKey = null
 let app = null
 let appConnection = null
@@ -71,7 +78,16 @@ await new Promise((resolve, reject) => {
 })
 const post = (message) => socket.send(JSON.stringify({ m: message }))
 const about = { id, name: 'Laptop', os: 'desktop', pub }
-const ask = () => post(`l${encrypt(linkKey, JSON.stringify({ k: 'ask', s: session, n: ++count, ...about }), `l:${room}`)}`)
+const ask = () => {
+  const shown = check ? { pub, r: b64(r), t: check.t } : {}
+  post(`l${encrypt(linkKey, JSON.stringify({ k: 'ask', s: session, n: ++count, id, name: about.name, os: about.os, q, ...shown }), `l:${room}`)}`)
+}
+/** What the group answers to a question at a time: only its devices can work it out. */
+const answerOf = (secret, step) => {
+  const time = Buffer.alloc(8)
+  time.writeBigInt64BE(BigInt(step))
+  return b64(derive(secret, 'kultr/check/2', Buffer.concat([raw(q), time])))
+}
 const say = (message) => post(`g${encrypt(groupKey, JSON.stringify({ ...message, s: session, n: ++count }), `g:${room}`)}`)
 const hello = (back) => say({ k: 'hello', v: 1, ...about, lib: 'n', ...(back ? { ask: true } : {}) })
 
@@ -90,11 +106,19 @@ socket.onmessage = (event) => {
   if (!m) return
   if (m[0] === 'l') {
     const message = JSON.parse(decrypt(linkKey, m.slice(1), `l:${room}`))
-    if (message.k === 'allow' && message.to === id) {
+    if (message.k === 'check' && message.to === id && message.q === q && !check) {
+      check = message
+      assert.ok(Math.abs(check.t - Math.floor(Date.now() / 600_000)) <= 1, 'the answer is from now')
+      number = String(sha256(Buffer.from('kultr/check/2'), raw(q), r, raw(check.a)).readUInt32BE(0) % 1_000_000).padStart(6, '0')
+      ask()
+    }
+    if (message.k === 'allow' && message.to === id && message.q === q) {
       const shared = curve.computeSecret(raw(message.pub))
       const key = derive(shared, 'kultr/allow/1', Buffer.concat([raw(pub), raw(message.pub)]))
       const given = JSON.parse(decrypt(key, message.box, `allow:${id}`))
       assert.equal(b64(derive(raw(given.s), 'kultr/room/1')), room, 'the secret belongs to this room')
+      assert.ok(check, 'a number was shown first')
+      assert.equal(answerOf(raw(given.s), check.t), check.a, 'the number came from this group')
       groupKey = derive(raw(given.s), 'kultr/messages/1')
     }
     return
@@ -135,10 +159,11 @@ function obey(order) {
 }
 
 ask()
-console.log(`      asking, number ${String(createHash('sha256').update(raw(pub)).digest().readUIntBE(0, 3) % 10000).padStart(4, '0')}`)
+await until('the app answered the question', () => number, 60)
+console.log(`      the number is ${number.slice(0, 3)} ${number.slice(3)}`)
 await until('the app let this device in', () => groupKey, 60)
 hello(true)
-await until('the app said hello', () => app?.os === 'ios' && app)
+await until('the app said hello', () => app?.os === os && app)
 
 // ------------------------------------------------------------- controlling --
 

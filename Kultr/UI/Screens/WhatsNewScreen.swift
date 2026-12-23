@@ -13,6 +13,23 @@ struct WhatsNewItem: Identifiable {
  */
 enum WhatsNew {
     static let notes: [String: [WhatsNewItem]] = [
+        "2.5.0": [
+            WhatsNewItem(
+                icon: "icloud.slash.fill",
+                title: "No longer on your server",
+                text: "Downloads → Offline lists the downloaded songs your server doesn't have any more, or knows as a new song since its file changed. Play them, or delete them one by one or all at once."
+            ),
+            WhatsNewItem(
+                icon: "lock.shield.fill",
+                title: "Linking is safer",
+                text: "Play on device now shows six digits on both devices, and a new device asks you once more whether it was you. Devices that are linked stay linked. To link a new one, both need the newest Kultr."
+            ),
+            WhatsNewItem(
+                icon: "checkmark.seal.fill",
+                title: "Many fixes",
+                text: "Playlists lose the song you picked and never another one, a sync that fails halfway tries those albums again, a music folder that can't be read for once keeps its songs, and the song editor keeps your original when the connection drops while saving."
+            ),
+        ],
         "2.4.0": [
             WhatsNewItem(
                 icon: "laptopcomputer.and.iphone",

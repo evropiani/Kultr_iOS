@@ -145,13 +145,14 @@ private struct Dialogs: ViewModifier {
                     .presentationDetents([.medium, .large])
                     .presentationBackground(.regularMaterial)
             }
-            // Also when a new device asks to be linked, wherever Kultr is at the moment.
+            // Also when a new device asks to be linked, or this one was let in, wherever Kultr is at the moment.
             .sheet(isPresented: Binding(
-                get: { active && (devices.sheetOpen || !devices.requests.isEmpty) },
+                get: { active && (devices.sheetOpen || !devices.requests.isEmpty || devices.phase == .confirming) },
                 set: {
                     guard !$0 else { return }
                     devices.sheetOpen = false
                     devices.ignoreRequests()
+                    devices.confirmLink(false)
                 }
             )) {
                 DevicesSheet { devices.sheetOpen = false }

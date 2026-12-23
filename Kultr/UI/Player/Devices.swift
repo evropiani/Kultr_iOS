@@ -68,6 +68,8 @@ struct DevicesSheet: View {
             VStack(alignment: .leading, spacing: 20) {
                 if let request = devices.requests.first {
                     AllowDevice(request: request)
+                } else if devices.phase == .confirming {
+                    ConfirmLink(number: devices.number ?? "")
                 } else {
                     HStack {
                         Text("Play on device")
@@ -259,6 +261,7 @@ private struct Linking: View {
                     }
                 case .offline: text("No connection to the other devices right now. Kultr keeps trying.")
                 case .asking: asking
+                case .confirming: text("One of your devices let this one in.")
                 case .denied:
                     text("This device was not allowed.")
                     Pill("Ask again") { devices.askAgain() }
@@ -305,13 +308,19 @@ private struct Linking: View {
 
     @ViewBuilder private var asking: some View {
         let devices = AppGraph.shared.devices
-        Text(
-            devices.company
-                ? "One of your linked devices has to let this one in. Kultr asks there now; allow it if it shows this number:"
-                : "One of your linked devices has to let this one in. Open Kultr there and allow it when it shows this number:"
-        )
+        Group {
+            if devices.number != nil {
+                Text("One of your linked devices has to let this one in. Kultr asks there now; allow it if it shows this number:")
+            } else if devices.unanswered {
+                Text("Your linked devices don't answer. This works once Kultr is up to date on them too.")
+            } else if devices.company {
+                Text("Asking your linked devices…")
+            } else {
+                Text("One of your linked devices has to let this one in. Open Kultr there.")
+            }
+        }
         .foregroundStyle(theme.colors.ink2)
-        big(devices.number ?? "")
+        if let number = devices.number { big(ConnectCrypto.showNumber(number)) }
         enterButton
         if !AppGraph.shared.isLocal {
             TextButton("I don't have those devices any more", color: theme.colors.ink2) { confirming = true }
@@ -379,19 +388,56 @@ private struct AllowDevice: View {
                 .foregroundStyle(theme.colors.ink)
             Text("“\(request.name)” wants to be linked for “Play on device”. Your devices can then see what the others play and control them. Allow it only if it is yours and shows this number:")
                 .foregroundStyle(theme.colors.ink2)
-            Text(request.number)
-                .font(.system(size: 34, weight: .bold, design: .monospaced))
-                .foregroundStyle(theme.colors.ink)
-                .frame(maxWidth: .infinity)
+            ShownNumber(number: request.number)
             HStack(spacing: 10) {
                 Spacer()
-                Pill("Don't allow") { devices.answer(request.id, allow: false) }
+                Pill("Don't allow") { devices.answer(request.q, allow: false) }
                 Pill("Allow", icon: "checkmark", accent: true) {
                     Haptics.success()
-                    devices.answer(request.id, allow: true)
+                    devices.answer(request.q, allow: true)
                 }
             }
         }
+    }
+}
+
+/** "Did you just allow this device?", on the one that was let in. */
+private struct ConfirmLink: View {
+    @Environment(\.kultr) private var theme
+    let number: String
+
+    var body: some View {
+        let devices = AppGraph.shared.devices
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Did you just allow this device?")
+                .font(KFont.headlineSmall.weight(.semibold))
+                .foregroundStyle(theme.colors.ink)
+            Text("A device let this one in for “Play on device”. Say yes only if you pressed “Allow” there yourself, and it showed this number:")
+                .foregroundStyle(theme.colors.ink2)
+            ShownNumber(number: number)
+            HStack(spacing: 10) {
+                Spacer()
+                Pill("No") { devices.confirmLink(false) }
+                Pill("Yes, link it", icon: "checkmark", accent: true) {
+                    Haptics.success()
+                    devices.confirmLink(true)
+                }
+            }
+        }
+    }
+}
+
+private struct ShownNumber: View {
+    @Environment(\.kultr) private var theme
+    let number: String
+
+    var body: some View {
+        Text(ConnectCrypto.showNumber(number))
+            .font(.system(size: 34, weight: .bold, design: .monospaced))
+            .foregroundStyle(theme.colors.ink)
+            .minimumScaleFactor(0.6)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity)
     }
 }
 
