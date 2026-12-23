@@ -10,7 +10,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { mac: xcode-27, ios: "27" }
+          - { mac: macos-15-intel, ios: "26", only: "-only-testing:ProbeTests/SwitchTests" }
+          - { mac: xcode-27, ios: "27", only: "-only-testing:ProbeTests/SwitchTests -only-testing:ProbeTests/ReturnTests" }
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 60
     steps:
@@ -49,9 +50,9 @@ jobs:
           for i in $(seq 1 240); do [ -f "$DOCS/Documents/kultr-ready-mini" ] && break; sleep 1; done
           cat "$DOCS/Documents/kultr-ready-mini"; echo
           RESULT=0
-          xcodebuild test-without-building -project probe/Probe.xcodeproj -scheme Probe -derivedDataPath pbuild -only-testing:ProbeTests/ReturnTests \
+          xcodebuild test-without-building -project probe/Probe.xcodeproj -scheme Probe -derivedDataPath pbuild ${{ matrix.only }} \
             -destination "id=$UDID" > t.log 2>&1 || { RESULT=1; grep -E "error:" t.log | head; }
-          cat shots/return-result.txt
+          cat shots/*-result.txt
           grep "iOS's player" "$DOCS/Library/Caches/playback-log.txt" || echo "nothing in the playback log"
           xcrun simctl spawn "$UDID" log show --last 6m --style compact --predicate 'process == "mediaremoted"' 2>/dev/null | grep -E "ParentApp|effectiveBundle" | cut -c1-300 | tail -4 || true
           exit $RESULT

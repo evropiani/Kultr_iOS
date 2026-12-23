@@ -83,34 +83,5 @@ final class ReturnTests: XCTestCase {
         let afterAgain = playerOpen()
         say("player open after closing it: \(afterAgain) (wanted false)")
         XCTAssertFalse(afterAgain)
-
-        // The switch.
-        app.tabBars.buttons["Settings"].firstMatch.exists ? app.tabBars.buttons["Settings"].firstMatch.tap() : app.buttons["Settings"].firstMatch.tap()
-        sleep(2)
-        shot("5-settings")
-        let row = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Appearance'")).firstMatch
-        if !row.waitForExistence(timeout: 5) { say(app.debugDescription.replacingOccurrences(of: "\n", with: "\nTREE ")) }
-        row.tap()
-        sleep(2)
-        shot("5-appearance")
-        let toggle = app.switches.matching(NSPredicate(format: "label BEGINSWITH 'Open on the player'")).firstMatch
-        // Until it is in the middle of the screen, clear of the small player at the bottom.
-        for _ in 0..<12 where !(toggle.exists && toggle.frame.midY < app.frame.height * 0.7) {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))
-                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)))
-        }
-        sleep(1)
-        shot("5-switch")
-        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
-        sleep(1)
-        say("switch: \(toggle.value ?? "?") (wanted 0)")
-        away()
-        app.activate()
-        sleep(1)
-        shot("6-off")
-        let off = playerOpen()
-        say("player open after coming back with the switch off: \(off) (wanted false)")
-        XCTAssertFalse(off)
-        say("still playing: \(app.buttons["Pause"].firstMatch.exists) (wanted true)")
     }
 }
