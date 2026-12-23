@@ -10,7 +10,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { mac: macos-15-intel, ios: "26" }
           - { mac: xcode-27, ios: "27" }
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 60
