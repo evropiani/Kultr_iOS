@@ -29,13 +29,14 @@ function decrypt(key, sealed, context) {
   return Buffer.concat([plain.update(bytes.subarray(12, -16)), plain.final()]).toString()
 }
 
+const clock = () => new Date().toISOString().slice(11, 23)
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 async function until(what, check, seconds = 20) {
   const start = Date.now()
   for (;;) {
     const value = await check()
     if (value) {
-      console.log(`ok    ${what} (${Date.now() - start} ms)`)
+      console.log(`${clock()} ok    ${what} (${Date.now() - start} ms)`)
       return value
     }
     if (Date.now() - start > seconds * 1000) {
@@ -69,7 +70,6 @@ let groupKey = null
 let app = null
 let appConnection = null
 const heard = []
-const clock = () => new Date().toISOString().slice(11, 23)
 
 const socket = new WebSocket(`${messenger}/v1/room/${room}`)
 await new Promise((resolve, reject) => {
@@ -163,7 +163,8 @@ await until('the app answered the question', () => number, 60)
 console.log(`      the number is ${number.slice(0, 3)} ${number.slice(3)}`)
 await until('the app let this device in', () => groupKey, 60)
 hello(true)
-await until('the app said hello', () => app?.os === os && app)
+// A busy Mac can keep the app from answering for a while after a sheet closed.
+await until('the app said hello', () => app?.os === os && app, 90)
 
 // ------------------------------------------------------------- controlling --
 

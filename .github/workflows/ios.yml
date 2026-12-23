@@ -109,6 +109,7 @@ jobs:
             $LOCKED \
             CODE_SIGNING_ALLOWED=NO \
             | tee build.log | grep -E "error:|warning: unre|BUILD (SUCCEEDED|FAILED)" || true
+          f=$(find build/SourcePackages/checkouts/swift-nio-ssh -name NIOSSHSignature.swift); ls build/SourcePackages/checkouts; grep -n -i "ecdsa" "$f" | head -40; sed -n '/func readECDSA/,/^    }/p' "$f"  # check once
           if [ -n "${RELOCK:-}" ]; then
             echo "== $LOCK"
             cat "$LOCK" || true

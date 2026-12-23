@@ -17,7 +17,7 @@ enum WhatsNew {
             WhatsNewItem(
                 icon: "icloud.slash.fill",
                 title: "No longer on your server",
-                text: "Downloads → Offline lists the downloaded songs your server doesn't have any more, or knows as a new song since its file changed. Play them, or delete them one by one or all at once."
+                text: "Downloads → On this phone lists the downloaded songs your server doesn't have any more, or knows as a new song since its file changed. Play them, or delete them one by one or all at once."
             ),
             WhatsNewItem(
                 icon: "lock.shield.fill",

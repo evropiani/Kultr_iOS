@@ -422,7 +422,7 @@ final class OfflineManager {
      */
     func strays() async -> [StrayDownload] {
         guard !graph.isLocal, let db = graph.library.db, let directory else { return [] }
-        return await Task.detached(priority: .userInitiated) {
+        return await Task.detached(priority: .userInitiated) { () -> [StrayDownload] in
             let rows = db.strayDownloads()
             if rows.isEmpty { return [] }
             let songs = rows.map { song(of: $0.title == nil ? named($0, in: directory, db) : $0) }
