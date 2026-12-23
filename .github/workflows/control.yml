@@ -1,11 +1,11 @@
-name: Probe
+name: Control
 on:
   push:
     branches: [cc/project-thread-fyr83x]
 permissions:
   contents: read
 concurrency:
-  group: probe
+  group: control
   cancel-in-progress: true
 jobs:
   probe:
@@ -13,10 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { mac: macos-15, ios: "26", what: control }
+          - { mac: macos-15-intel, ios: "26", what: control }
           - { mac: xcode-27, ios: "27", what: control }
-          - { mac: macos-15, ios: "26", what: kultr }
-          - { mac: xcode-27, ios: "27", what: kultr }
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 60
     steps:
@@ -118,7 +116,7 @@ jobs:
     steps:
       - run: |
           mkdir shots
-          for v in 26-control 27-control 26-kultr 27-kultr; do gh run download "$GITHUB_RUN_ID" --name shots-$v --dir shots || true; done
-          cd shots && git init -q && git checkout -q -b ci-screenshots && git add .
+          for v in 26-control 27-control; do gh run download "$GITHUB_RUN_ID" --name shots-$v --dir shots || true; done
+          cd shots && git init -q && git checkout -q -b ci-screenshots-control && git add .
           git -c user.name="Kultr CI" -c user.email="ci@kultr.invalid" commit -qm "Screenshots for ${GITHUB_SHA}"
-          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-screenshots
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-screenshots-control
