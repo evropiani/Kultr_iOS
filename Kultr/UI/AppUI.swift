@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import SwiftUI
+import UIKit
 
 /** The sections of the Library, in the order its list shows them. */
 enum LibraryTab: String, CaseIterable, Hashable {
@@ -214,6 +215,23 @@ final class AppActions {
 
     func closePlayer() {
         withAnimation(.easeIn(duration: 0.26)) { ui.playerOpen = false }
+    }
+
+    /**
+     * Back in Kultr while music plays: the full player, so a tap on the song
+     * on the Lock Screen or in the Dynamic Island lands there. iOS opens the
+     * app for such a tap but doesn't say so, hence on every return. Anything
+     * open on top (a dialog, a song being edited) stays as it is.
+     */
+    func cameBack() {
+        guard graph.settings.settings.playerOnReturn, !ui.playerOpen,
+              graph.player.state.isActive, graph.devices.controlling == nil
+        else { return }
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard scenes.flatMap(\.windows).allSatisfy({ $0.rootViewController?.presentedViewController == nil }) else { return }
+        var still = Transaction()
+        still.disablesAnimations = true
+        withTransaction(still) { ui.playerOpen = true }
     }
 
     /** Switch tabs; choosing the tab you are on goes back to its start page. */

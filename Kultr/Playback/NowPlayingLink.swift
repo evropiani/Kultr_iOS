@@ -31,9 +31,23 @@ enum NowPlayingLink {
     private static let installedId: String? =
         Bundle.main.bundlePath.localizedCaseInsensitiveContains("/containers/bundle/") ? Bundle.main.bundleIdentifier : nil
 
-    /** After the song was handed to iOS, and again when Kultr comes to the front. */
+    private static var noted = false
+
+    /** After a song was handed to iOS. */
     static func claim() {
-        guard let installedId, let functions, let origin = functions.origin() else { return }
+        guard let installedId else { return }
+        guard let functions, let origin = functions.origin() else {
+            note("This iOS doesn't let Kultr name itself to its player; a tap on the song there may not open Kultr")
+            return
+        }
         functions.setParent(origin, installedId as CFString)
+        note("Told iOS's player to open \(installedId)")
+    }
+
+    /** One line per start in the Playback log. */
+    private static func note(_ text: String) {
+        guard !noted else { return }
+        noted = true
+        PlaybackLog.note(text)
     }
 }

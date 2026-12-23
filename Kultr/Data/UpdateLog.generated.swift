@@ -4,6 +4,109 @@
 let UPDATE_LOG_JSON = ####"""
 [
  {
+  "version": "2.5.1",
+  "date": "2026-12-23",
+  "sections": [
+   {
+    "title": "",
+    "lines": [
+     {
+      "kind": "text",
+      "text": "A tap on the song in iOS's own player opens Kultr."
+     }
+    ]
+   },
+   {
+    "title": "New",
+    "lines": [
+     {
+      "kind": "bullet",
+      "text": "**Open on the player.** Coming back to Kultr while music plays shows the full player, from the Lock Screen, the Dynamic Island or the Home Screen. Pull it down to browse. To have Kultr open where you left it, turn off Settings → Appearance → Open on the player."
+     }
+    ]
+   },
+   {
+    "title": "Fixed",
+    "lines": [
+     {
+      "kind": "bullet",
+      "text": "**Tapping the song on the Lock Screen, in the Dynamic Island or in Control Center did nothing.** Some stores install Kultr under another ID than the one they sign it with, and iOS looked for an app that didn't exist. Kultr now tells iOS where to find it."
+     },
+     {
+      "kind": "bullet",
+      "text": "**A Kultr Studio style opened from a link** shows up while the player is open too."
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "version": "2.5.0",
+  "date": "2026-12-23",
+  "sections": [
+   {
+    "title": "",
+    "lines": [
+     {
+      "kind": "text",
+      "text": "See which downloads your server no longer has, link devices more safely, and a long list of fixes."
+     }
+    ]
+   },
+   {
+    "title": "New",
+    "lines": [
+     {
+      "kind": "bullet",
+      "text": "**No longer on your server.** Downloads → On this phone lists the downloaded songs that aren't on your server any more, because the file was removed there or the song got a new entry after its file or tags changed. They counted as downloads before, but showed up nowhere. Play them, or delete them one by one or all at once. Kultr says when one is only an older copy of a song you still have."
+     },
+     {
+      "kind": "bullet",
+      "text": "**Play on device: linking is safer.** Both devices show six digits instead of four, and nobody else in your Navidrome account can make them match any more. A new device also asks \"Did you just allow this device?\". Devices that are linked stay linked. **Linking a new one needs the newest Kultr on both:** 2.5 here, 1.19 on the web and the computer, 2.6 on Android."
+     }
+    ]
+   },
+   {
+    "title": "Fixed",
+    "lines": [
+     {
+      "kind": "bullet",
+      "text": "**Playlists.** Removing a song from a sorted list could take out another one. It takes the right one now, also when the playlist changed on another device meanwhile. A playlist that can't be read right now keeps its songs."
+     },
+     {
+      "kind": "bullet",
+      "text": "**Sync.** An album whose songs couldn't be read stayed empty until a full sync. It is tried again the next time, and Kultr says what it couldn't read."
+     },
+     {
+      "kind": "bullet",
+      "text": "**Music on this iPhone.** A folder or an iCloud file that can't be read for a moment no longer takes its songs out of your library. Damaged music files can't make Kultr crash any more."
+     },
+     {
+      "kind": "bullet",
+      "text": "**Song editor.** When the connection drops while a file is being replaced, Kultr connects again, looks, and puts things right. If it can't tell, the original stays instead of being deleted. An error message from the server is no longer taken for a song."
+     },
+     {
+      "kind": "bullet",
+      "text": "**Playing.** Songs still play when the iPhone's storage is full, and Kultr waits a little before it asks a server again that said no."
+     },
+     {
+      "kind": "bullet",
+      "text": "**Removing a linked device** needs your server now, and says so when it can't be reached. Before, the removed device could come back on its own."
+     }
+    ]
+   },
+   {
+    "title": "Safer",
+    "lines": [
+     {
+      "kind": "bullet",
+      "text": "The part that saves edited songs over SFTP has a security fix for how it checks your server's identity."
+     }
+    ]
+   }
+  ]
+ },
+ {
   "version": "2.4.1",
   "date": "2026-12-21",
   "sections": [
@@ -75,7 +178,7 @@ let UPDATE_LOG_JSON = ####"""
     "lines": [
      {
       "kind": "bullet",
-      "text": "Works with [Kultr on the web](https://web.kultr.cc), Kultr 1.18 for Windows and Linux, and Kultr 2.5 for Android."
+      "text": "Works with [Kultr on the web](https://evropiani.com/KultrWeb/), Kultr 1.18 for Windows and Linux, and Kultr 2.5 for Android."
      },
      {
       "kind": "bullet",

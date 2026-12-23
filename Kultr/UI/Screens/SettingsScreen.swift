@@ -385,6 +385,11 @@ struct AppearanceSettings: View {
                     hint: "Show how much of the track is left. Tapping the time in the player switches it too."
                 )
                 SettingToggle("Show the lyrics tab", isOn: setting(\.showLyrics))
+                SettingToggle(
+                    "Open on the player",
+                    isOn: setting(\.playerOnReturn),
+                    hint: "Coming back to Kultr while music plays shows the full player: from the Lock Screen, the Dynamic Island or the Home Screen. Off, Kultr opens where you left it."
+                )
             } header: {
                 Text("Player")
             } footer: {

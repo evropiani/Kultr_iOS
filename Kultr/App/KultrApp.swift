@@ -11,7 +11,15 @@ struct KultrApp: App {
             RootView()
                 // A Kultr Studio style someone shared: shown first, used only if you choose to.
                 .onOpenURL { url in
-                    if let style = StudioStyle.read(url.absoluteString) { AppGraph.shared.ui.incomingStyle = style }
+                    guard let style = StudioStyle.read(url.absoluteString) else { return }
+                    let graph = AppGraph.shared
+                    let playerWasOpen = graph.ui.playerOpen
+                    graph.actions.closePlayer()
+                    Task { @MainActor in
+                        // Its page can only come up once the player is down.
+                        if playerWasOpen { try? await Task.sleep(nanoseconds: 700_000_000) }
+                        graph.ui.incomingStyle = style
+                    }
                 }
         }
     }
