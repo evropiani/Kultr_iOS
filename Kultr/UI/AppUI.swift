@@ -221,10 +221,11 @@ final class AppActions {
      * Back in Kultr while music plays: the full player, so a tap on the song
      * on the Lock Screen or in the Dynamic Island lands there. iOS opens the
      * app for such a tap but doesn't say so, hence on every return. Anything
-     * open on top (a dialog, a song being edited) stays as it is.
+     * open on top (a dialog, a song being edited, a shared style that was just
+     * opened) stays as it is.
      */
     func cameBack() {
-        guard graph.settings.settings.playerOnReturn, !ui.playerOpen,
+        guard graph.settings.settings.playerOnReturn, !ui.playerOpen, ui.incomingStyle == nil,
               graph.player.state.isActive, graph.devices.controlling == nil
         else { return }
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }

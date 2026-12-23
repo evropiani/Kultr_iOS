@@ -60,8 +60,29 @@ final class ReturnTests: XCTestCase {
         shot("4-style")
         say("style page after its link: \(style) (wanted true)")
         XCTAssertTrue(style)
-        if app.buttons["Not now"].exists { app.buttons["Not now"].tap() }
+        app.buttons["Not now"].tap()
         sleep(2)
+        let after = playerOpen()
+        shot("4-style-closed")
+        say("player open after closing the style page: \(after) (wanted false)")
+        XCTAssertFalse(after)
+
+        // The same link with the player already open before leaving.
+        away()
+        app.activate()
+        say("player open before the second link: \(playerOpen()) (wanted true)")
+        away()
+        XCUIDevice.shared.system.open(URL(string: "kultr://style/eyJuYW1lIjogIlRlc3Qgc3R5bGUiLCAidGhlbWUiOiAiZGFyayJ9")!)
+        if ask.waitForExistence(timeout: 4) { ask.tap() }
+        let again = app.buttons["Use this style"].waitForExistence(timeout: 10)
+        shot("4-style-again")
+        say("style page over an open player: \(again) (wanted true)")
+        XCTAssertTrue(again)
+        app.buttons["Not now"].tap()
+        sleep(2)
+        let afterAgain = playerOpen()
+        say("player open after closing it: \(afterAgain) (wanted false)")
+        XCTAssertFalse(afterAgain)
 
         // The switch.
         app.tabBars.buttons["Settings"].firstMatch.exists ? app.tabBars.buttons["Settings"].firstMatch.tap() : app.buttons["Settings"].firstMatch.tap()
@@ -90,5 +111,6 @@ final class ReturnTests: XCTestCase {
         let off = playerOpen()
         say("player open after coming back with the switch off: \(off) (wanted false)")
         XCTAssertFalse(off)
+        say("still playing: \(app.buttons["Pause"].firstMatch.exists) (wanted true)")
     }
 }

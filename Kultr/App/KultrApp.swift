@@ -13,11 +13,16 @@ struct KultrApp: App {
                 .onOpenURL { url in
                     guard let style = StudioStyle.read(url.absoluteString) else { return }
                     let graph = AppGraph.shared
-                    let playerWasOpen = graph.ui.playerOpen
+                    guard graph.ui.playerOpen else {
+                        // At once: iOS can hand over the link before it says the app is
+                        // back, and `cameBack()` leaves the player closed for a style.
+                        graph.ui.incomingStyle = style
+                        return
+                    }
                     graph.actions.closePlayer()
                     Task { @MainActor in
                         // Its page can only come up once the player is down.
-                        if playerWasOpen { try? await Task.sleep(nanoseconds: 700_000_000) }
+                        try? await Task.sleep(nanoseconds: 700_000_000)
                         graph.ui.incomingStyle = style
                     }
                 }
