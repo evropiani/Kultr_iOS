@@ -33,10 +33,16 @@ final class ReturnTests: XCTestCase {
         shot("1-before")
         say("player open before leaving: \(playerOpen()) (wanted false)")
         away()
+        let from = Date()
         app.activate()
-        sleep(1)
-        shot("2-back")
+        // Moment by moment, to see when the player is really there.
+        for i in 0..<5 {
+            say(String(format: "coming back, picture %d after %.1f s", i, Date().timeIntervalSince(from)))
+            shot("2-back-\(i)")
+        }
         let back = playerOpen()
+        say(String(format: "found after %.1f s", Date().timeIntervalSince(from)))
+        shot("2-back-found")
         say("player open after coming back: \(back) (wanted true)")
         XCTAssertTrue(back)
         pullDown()
@@ -58,13 +64,21 @@ final class ReturnTests: XCTestCase {
         sleep(2)
 
         // The switch.
-        app.buttons["Settings"].firstMatch.tap()
-        sleep(1)
-        app.staticTexts["Appearance"].firstMatch.tap()
-        sleep(1)
+        app.tabBars.buttons["Settings"].firstMatch.exists ? app.tabBars.buttons["Settings"].firstMatch.tap() : app.buttons["Settings"].firstMatch.tap()
+        sleep(2)
+        shot("5-settings")
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Appearance'")).firstMatch
+        if !row.waitForExistence(timeout: 5) { say(app.debugDescription.replacingOccurrences(of: "\n", with: "\nTREE ")) }
+        row.tap()
+        sleep(2)
+        shot("5-appearance")
         let toggle = app.switches.matching(NSPredicate(format: "label BEGINSWITH 'Open on the player'")).firstMatch
-        for _ in 0..<8 where !(toggle.exists && toggle.isHittable) { app.swipeUp() }
-        app.swipeUp(velocity: .slow)
+        // Until it is in the middle of the screen, clear of the small player at the bottom.
+        for _ in 0..<12 where !(toggle.exists && toggle.frame.midY < app.frame.height * 0.7) {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)))
+        }
+        sleep(1)
         shot("5-switch")
         toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
         sleep(1)

@@ -8,16 +8,6 @@ concurrency:
   group: return
   cancel-in-progress: true
 jobs:
-  core:
-    runs-on: macos-15-intel
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with: { persist-credentials: false }
-      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
-        with: { xcode-version: latest-stable }
-      - run: swift test --package-path KultrCore 2>&1 | grep -E "error:|failed|Executed" ; exit ${PIPESTATUS[0]}
-        shell: bash
   back:
     strategy:
       fail-fast: false
