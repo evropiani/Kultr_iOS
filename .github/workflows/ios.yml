@@ -19,22 +19,52 @@ on:
         description: "Only take simulator screenshots (to the ci-screenshots branch), no release"
         type: boolean
         default: false
+      relock:
+        description: "On a branch: look the libraries up anew and print the Package.resolved to commit"
+        type: boolean
+        default: false
 
+# Building runs other people's code, so it may only read. The two jobs that
+# write (the screenshots branch, the release) build nothing.
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: ios-${{ github.ref }}${{ inputs.screenshots && '-screenshots' || '' }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   build:
     runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 45
+    env:
+      LOCK: Kultr.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      new: ${{ steps.version.outputs.new }}
+      sha256: ${{ steps.ipa.outputs.sha256 }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
-      - uses: maxim-lobanov/setup-xcode@v1
+      # A version is published once; later pushes to main never replace its file.
+      - name: Version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(sed -nE 's/.*MARKETING_VERSION = ([^;]+);.*/\1/p' Kultr.xcodeproj/project.pbxproj | head -1)
+          [ -n "$VERSION" ] || { echo "::error::No MARKETING_VERSION in the project."; exit 1; }
+          NEW=true
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            NEW=false
+            echo "$VERSION is already released; this run only checks."
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "new=$NEW" >> "$GITHUB_OUTPUT"
+
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
         with:
           xcode-version: latest-stable
 
@@ -42,6 +72,22 @@ jobs:
         run: |
           xcodebuild -version
           swift --version
+
+      # Every library in exactly the version written down in Package.resolved:
+      # a new version comes in with a commit, never by itself. After a change
+      # of the packages, start this workflow on a branch with relock=true and
+      # commit the file the simulator build prints.
+      - name: Library versions
+        env:
+          RELOCK: ${{ inputs.relock && github.ref != 'refs/heads/main' && '1' || '' }}
+        run: |
+          if [ -n "$RELOCK" ]; then
+            rm -f "$LOCK"
+            echo "RELOCK=1" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          [ -f "$LOCK" ] || { echo "::error::$LOCK is missing."; exit 1; }
+          echo "LOCKED=-onlyUsePackageVersionsFromResolvedFile" >> "$GITHUB_ENV"
 
       - name: Core tests
         id: tests
@@ -60,8 +106,13 @@ jobs:
             -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build \
+            $LOCKED \
             CODE_SIGNING_ALLOWED=NO \
             | tee build.log | grep -E "error:|warning: unre|BUILD (SUCCEEDED|FAILED)" || true
+          if [ -n "${RELOCK:-}" ]; then
+            echo "== $LOCK"
+            cat "$LOCK" || true
+          fi
           grep -q "BUILD SUCCEEDED" build.log
 
       # Play on device with a real second device: .github/e2e/peer.mjs, in the
@@ -109,7 +160,7 @@ jobs:
       # The screenshots show Kultr's demo library (music, covers and names
       # made by Kultr's scripts/demo/library.py, so all free to use) on a
       # Navidrome started here, not the public demo server.
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         if: (github.ref != 'refs/heads/main' || inputs.screenshots) && !contains(github.event.head_commit.message, '[no gallery]')
         with:
           python-version: "3.12"
@@ -126,7 +177,7 @@ jobs:
       - name: Demo library
         id: library
         if: (github.ref != 'refs/heads/main' || inputs.screenshots) && !contains(github.event.head_commit.message, '[no gallery]')
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: demo-music
           key: demo-music-${{ hashFiles('demo/library.py') }}
@@ -185,21 +236,19 @@ jobs:
           shoot 26 "" welcome home widget widget-large library albums songs album artist mini player search found settings stats sync recap whatsnew stations crates crate planner command studio updatelog playlist
           LOOK=light shoot 26 "light-" home library albums album artist player settings mini found recap whatsnew stations playlist
 
-      - name: Publish screenshots
+      - name: Hand the screenshots to the job that publishes them
         if: always() && (github.ref != 'refs/heads/main' || inputs.screenshots)
         continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          [ -d shots ] || exit 0
-          cd shots
-          git init -q
-          git checkout -q -b ci-screenshots
-          git add .
-          git -c user.name="Kultr CI" -c user.email="ci@kultr.invalid" commit -qm "Screenshots for ${GITHUB_SHA}"
-          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-screenshots
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: shots
+          path: shots/
+          if-no-files-found: ignore
+          retention-days: 3
+          overwrite: true
 
       - name: Build unsigned IPA (release)
+        id: ipa
         if: github.ref == 'refs/heads/main' && !inputs.screenshots
         run: |
           set -o pipefail
@@ -210,6 +259,7 @@ jobs:
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
             -derivedDataPath build \
+            $LOCKED \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
@@ -225,6 +275,7 @@ jobs:
           codesign -d --entitlements - out/Payload/Kultr.app/PlugIns/KultrWidget.appex 2>&1 | grep -q group.app.kultr.ios
           (cd out && zip -qry Kultr.ipa Payload)
           ls -lh out/Kultr.ipa
+          echo "sha256=$(shasum -a 256 out/Kultr.ipa | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Fail when core tests failed
         if: steps.tests.outcome == 'failure'
@@ -236,7 +287,7 @@ jobs:
 
       - name: Upload build log
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: build-log
           path: |
@@ -246,43 +297,80 @@ jobs:
 
       - name: Upload IPA artifact
         if: github.ref == 'refs/heads/main' && !inputs.screenshots
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Kultr-ipa
           path: out/Kultr.ipa
+          compression-level: 0
+          overwrite: true
 
-      - name: Publish release
-        if: github.ref == 'refs/heads/main' && !inputs.screenshots
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  screenshots:
+    needs: build
+    if: always() && (github.ref != 'refs/heads/main' || inputs.screenshots)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Publish screenshots
         run: |
-          VERSION=$(grep -m1 "MARKETING_VERSION" Kultr.xcodeproj/project.pbxproj | sed -E 's/.*= ([^;]+);/\1/')
-          TAG="v${VERSION}"
-          NOTES_FILE=".github/release-notes/v${VERSION}.md"
-          if [ ! -f "$NOTES_FILE" ]; then
-            NOTES_FILE=$(mktemp)
-            printf '%s\n' \
+          gh run download "$GITHUB_RUN_ID" --name shots --dir shots || { echo "No screenshots."; exit 0; }
+          cd shots
+          git init -q
+          git checkout -q -b ci-screenshots
+          git add .
+          git -c user.name="Kultr CI" -c user.email="ci@kultr.invalid" commit -qm "Screenshots for ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-screenshots
+
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main' && !inputs.screenshots && needs.build.outputs.new == 'true' && needs.build.outputs.sha256 != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.build.outputs.version }}
+      SHA256: ${{ needs.build.outputs.sha256 }}
+    steps:
+      - name: Get the IPA and the notes
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name Kultr-ipa --dir out
+          echo "$SHA256  out/Kultr.ipa" | sha256sum --check
+          gh api "repos/$GH_REPO/contents/.github/release-notes/v$VERSION.md?ref=$GITHUB_SHA" \
+            -H "Accept: application/vnd.github.raw" > notes.md || printf '%s\n' \
               "Kultr for iOS ${VERSION}." \
               "" \
               "## Install" \
               "" \
               "Download **Kultr.ipa** below and install it with Sideloadly (Windows, Mac), AltStore (Windows, Mac) or Impactor (Linux). New to this? Follow the step-by-step guide: https://github.com/${GITHUB_REPOSITORY}/blob/main/docs/INSTALL.md" \
-              > "$NOTES_FILE"
-          fi
-          printf '\n_Build %s, commit %s._\n' "${{ github.run_number }}" "${GITHUB_SHA::7}" >> "$NOTES_FILE"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" out/Kultr.ipa --clobber
-            gh release edit "$TAG" --notes-file "$NOTES_FILE"
-          else
-            gh release create "$TAG" out/Kultr.ipa --title "Kultr for iOS ${VERSION}" --notes-file "$NOTES_FILE" --target "$GITHUB_SHA"
-          fi
+              > notes.md
+          printf '\n_Build %s, commit %s._\n' "$GITHUB_RUN_NUMBER" "${GITHUB_SHA::7}" >> notes.md
 
-      # Puts this release into the AltStore / SideStore source (evropiani.json
-      # in the source gist), with the newest release of every other evropiani
-      # iOS app. Needs the GIST_TOKEN secret (a token with only the "gist"
-      # scope).
+      # Fails when the version exists by now: a published file is never replaced.
+      - name: Publish the release
+        run: gh release create "v$VERSION" out/Kultr.ipa --title "Kultr for iOS $VERSION" --notes-file notes.md --target "$GITHUB_SHA"
+
+  # Puts this release into the AltStore / SideStore source (evropiani.json in
+  # the source gist), with the newest release of every other evropiani iOS
+  # app. Needs the GIST_TOKEN secret (a token with only the "gist" scope).
+  source:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
       - name: Update the AltStore source
-        if: github.ref == 'refs/heads/main' && !inputs.screenshots
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
