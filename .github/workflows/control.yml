@@ -117,6 +117,6 @@ jobs:
       - run: |
           mkdir shots
           for v in 26-control 27-control; do gh run download "$GITHUB_RUN_ID" --name shots-$v --dir shots || true; done
-          cd shots && git init -q && git checkout -q -b ci-screenshots-control && git add .
+          cd shots && git init -q && git checkout -q -b ci-screenshots && git add .
           git -c user.name="Kultr CI" -c user.email="ci@kultr.invalid" commit -qm "Screenshots for ${GITHUB_SHA}"
-          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-screenshots-control
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-screenshots
