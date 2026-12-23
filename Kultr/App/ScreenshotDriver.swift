@@ -46,6 +46,10 @@ enum ScreenshotDriver {
                 mark(screen, await playOnDevice(graph) ?? "ok")
                 return
             }
+            if screen == "join" {
+                mark(screen, await beLinked(graph) ?? "ok")
+                return
+            }
             await open(screen, graph)
             try? await Task.sleep(nanoseconds: 3_500_000_000)
             mark(screen, "ok")
@@ -153,20 +157,6 @@ enum ScreenshotDriver {
     private static func playOnDevice(_ graph: AppGraph) async -> String? {
         let devices = graph.devices
         let player = graph.player
-        func wait(_ seconds: Double, _ check: () -> Bool) async -> Bool {
-            for _ in 0..<Int(seconds * 10) {
-                if check() { return true }
-                try? await Task.sleep(nanoseconds: 100_000_000)
-            }
-            return check()
-        }
-        /** Drops a marker and stays on this screen until the script has its picture. */
-        func picture(_ name: String) async {
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
-            mark("connect-\(name)", "ok")
-            _ = await wait(30) { !marked("connect-\(name)") }
-        }
-
         devices.setEnabled(true)
         guard await wait(30, { devices.phase == .ready }) else { return "not connected: \(devices.phase)" }
         guard await wait(60, { !devices.requests.isEmpty }), let request = devices.requests.first else { return "nobody asked" }
@@ -218,6 +208,39 @@ enum ScreenshotDriver {
             return "the music didn't come back"
         }
         try? await Task.sleep(nanoseconds: 2_000_000_000)
+        return nil
+    }
+
+    private static func wait(_ seconds: Double, _ check: () -> Bool) async -> Bool {
+        for _ in 0..<Int(seconds * 10) {
+            if check() { return true }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        return check()
+    }
+
+    /** Drops a marker and stays on this screen until the script has its picture. */
+    private static func picture(_ name: String) async {
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        mark("connect-\(name)", "ok")
+        _ = await wait(30) { !marked("connect-\(name)") }
+    }
+
+    /** Being linked by a device that is there already (.github/e2e/host.mjs), which also tries to cheat. */
+    private static func beLinked(_ graph: AppGraph) async -> String? {
+        let devices = graph.devices
+        devices.setEnabled(true)
+        devices.sheetOpen = true
+        guard await wait(60, { devices.number != nil }), devices.phase == .asking else { return "no number: \(devices.phase)" }
+        let number = devices.number
+        await picture("asking")
+        guard await wait(60, { devices.phase == .confirming }) else { return "not let in: \(devices.phase)" }
+        guard devices.number == number else { return "the number changed" }
+        await picture("confirm")
+        guard devices.phase == .confirming, devices.devices.isEmpty else { return "linked without being asked" }
+        devices.confirmLink(true)
+        guard await wait(30, { devices.phase == .ready && devices.devices.first?.name == "Desk" }) else { return "not linked: \(devices.phase)" }
+        await picture("linked")
         return nil
     }
 
