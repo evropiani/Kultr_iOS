@@ -45,6 +45,9 @@ struct MainUI: View {
             #endif
         }
         .animation(theme.ease, value: graph.messages.current)
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+            graph.actions.cameBack()
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             // Plays go up and plays from other devices come down whenever Kultr comes to the front.
             graph.sync.refreshListening()

@@ -194,6 +194,8 @@ struct Settings: Codable, Hashable {
     var playerBlocks: [PlayerBlock] = PlayerBlock.allCases
     /** The player's info line as a Studio template; empty for Kultr's own. */
     var factsTemplate: String = ""
+    /** Coming back to Kultr while music plays shows the full player, as a tap on the song in iOS's own player should. */
+    var playerOnReturn: Bool = true
 
     init() {}
 
@@ -210,6 +212,7 @@ struct Settings: Codable, Hashable {
         case showLyrics, homeTiles, favouriteRadios, hasSeenWelcome
         case sleepWindDown, stations
         case annotations, crates, homeWidgets, showHomeWidgets, clearGlass, playerBlocks, factsTemplate
+        case playerOnReturn
     }
 
     /** Missing or unreadable values fall back to their defaults, one by one. */
@@ -287,6 +290,7 @@ struct Settings: Codable, Hashable {
         clearGlass = v(.clearGlass, d.clearGlass)
         playerBlocks = v(.playerBlocks, d.playerBlocks)
         factsTemplate = v(.factsTemplate, d.factsTemplate)
+        playerOnReturn = v(.playerOnReturn, d.playerOnReturn)
     }
 
     /** EQ gains, always exactly one per band. */

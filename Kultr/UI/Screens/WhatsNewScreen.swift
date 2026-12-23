@@ -13,6 +13,18 @@ struct WhatsNewItem: Identifiable {
  */
 enum WhatsNew {
     static let notes: [String: [WhatsNewItem]] = [
+        "2.5.1": [
+            WhatsNewItem(
+                icon: "lock.iphone",
+                title: "Tap the song, Kultr opens",
+                text: "Tapping the song on the Lock Screen, in the Dynamic Island or in Control Center opens Kultr now, on the full player."
+            ),
+            WhatsNewItem(
+                icon: "play.square.stack.fill",
+                title: "Back on the player",
+                text: "Whenever you come back to Kultr while music plays, the full player is there. Pull it down to browse, or turn this off in Settings → Appearance → Open on the player."
+            ),
+        ],
         "2.5.0": [
             WhatsNewItem(
                 icon: "icloud.slash.fill",

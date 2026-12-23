@@ -1257,5 +1257,6 @@ final class PlayerController: EngineHost {
         updateRemoteModes(song)
         center.nowPlayingInfo = info
         center.playbackState = state.isPlaying ? .playing : .paused
+        NowPlayingLink.claim()
     }
 }
