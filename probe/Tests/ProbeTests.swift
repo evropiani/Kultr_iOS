@@ -35,8 +35,8 @@ final class ProbeTests: XCTestCase {
 
     func testTap() throws {
         let app = XCUIApplication(bundleIdentifier: env["TARGET"]!)
-        if let policy = env["POLICY"] {
-            app.launchEnvironment["PROBE_POLICY"] = policy
+        if let fix = env["FIX"] {
+            app.launchEnvironment["PROBE_FIX"] = fix
             app.launch()
             sleep(6)
         }

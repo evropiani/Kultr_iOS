@@ -13,8 +13,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { mac: macos-15, ios: "26" }
-          - { mac: xcode-27, ios: "27" }
+          - { mac: macos-15, ios: "26", what: control }
+          - { mac: xcode-27, ios: "27", what: control }
+          - { mac: macos-15, ios: "26", what: kultr }
+          - { mac: xcode-27, ios: "27", what: kultr }
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 60
     steps:
@@ -27,11 +29,12 @@ jobs:
           xcrun simctl list runtimes
           brew install xcodegen
       - name: Build Kultr
+        if: matrix.what == 'kultr'
         run: |
           set -o pipefail
           xcodebuild build -project Kultr.xcodeproj -scheme Kultr -configuration Debug -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build -onlyUsePackageVersionsFromResolvedFile \
-            CODE_SIGNING_ALLOWED=NO > build.log 2>&1 || { grep -E "error:" build.log | head; exit 1; }
+            CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO > build.log 2>&1 || { grep -E "error:" build.log | head; exit 1; }
       - name: Build the probe
         run: |
           cd probe && xcodegen generate
@@ -40,6 +43,7 @@ jobs:
       - name: Try the taps
         env:
           IOS: ${{ matrix.ios }}
+          WHAT: ${{ matrix.what }}
         run: |
           mkdir -p shots
           export SHOTS="$PWD/shots"
@@ -47,11 +51,20 @@ jobs:
           UDID=$(python3 .github/scripts/pick-simulator.py "$IOS")
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b
-          APP=build/Build/Products/Debug-iphonesimulator/Kultr.app
-          # As a sideloading tool leaves it: another bundle id for the app and its widget.
-          cp -R "$APP" Renamed.app
-          plutil -replace CFBundleIdentifier -string app.kultr.ios.ABCDE12345 Renamed.app/Info.plist
-          plutil -replace CFBundleIdentifier -string app.kultr.ios.ABCDE12345.widget Renamed.app/PlugIns/KultrWidget.appex/Info.plist
+          # As a store's certificate can leave it: installed under another id than the signed one.
+          rename() { # app, new id, copy
+            cp -R "$1" "$3"
+            old=$(plutil -extract CFBundleIdentifier raw "$3/Info.plist")
+            plutil -replace CFBundleIdentifier -string "$2" "$3/Info.plist"
+            for x in "$3"/PlugIns/*.appex; do
+              [ -d "$x" ] || continue
+              inner=$(plutil -extract CFBundleIdentifier raw "$x/Info.plist")
+              plutil -replace CFBundleIdentifier -string "$2${inner#$old}" "$x/Info.plist"
+              codesign -f -s - "$x"
+            done
+            codesign -f -s - "$3"
+          }
+          signed() { segedit "$1" -extract __TEXT __entitlements /dev/stdout 2>/dev/null | grep -A1 application-identifier || strings -a "$1" | grep -A1 ">application-identifier" | head -2 || true; }
           export TEST_RUNNER_SHOTS="$SHOTS"
           export TEST_RUNNER_TITLES='Aurora|Meridian|Fjord Lights|Slow Compass|Polar Day|Afterglow|Last Stop|Neon Rain|Window Seat|Terminal|Quiet Streets|Home by Four|Control Song'
           tap() { # variant, bundle id
@@ -62,6 +75,9 @@ jobs:
             grep PROBE "t-$1.log" || tail -20 "t-$1.log"
             xcrun simctl spawn "$UDID" log show --last 3m --style compact --predicate 'process == "SpringBoard" OR process == "mediaremoted"' 2>/dev/null \
               | grep -iE "open application|openApplication|nowplaying.*(launch|open)|launchNow|Received request to open|$2" | tail -150 > "shots/$IOS-$1-log.txt" || true
+            xcrun simctl spawn "$UDID" log show --last 3m --style compact --info --debug --predicate 'process == "Control" OR process == "Kultr"' 2>/dev/null \
+              | grep -E "CONTROL|[Tt]ransition|[Aa]ction|[Ll]aunch|activity" | tail -400 > "shots/$IOS-$1-app.txt" || true
+            grep CONTROL "shots/$IOS-$1-app.txt" | cut -c12-24,60-400 || true
           }
           kultr() { # variant, bundle id, app
             xcrun simctl install "$UDID" "$3"
@@ -72,14 +88,27 @@ jobs:
             tap "$1" "$2"
             xcrun simctl uninstall "$UDID" "$2"
           }
-          TEST_RUNNER_POLICY=plain tap control app.probe.control
-          TEST_RUNNER_POLICY=long tap control-long app.probe.control
-          xcrun simctl terminate "$UDID" app.probe.control || true
-          kultr kultr app.kultr.ios "$APP"
-          kultr renamed app.kultr.ios.ABCDE12345 Renamed.app
+          if [ "$WHAT" = control ]; then
+            APP=pbuild/Build/Products/Debug-iphonesimulator/Control.app
+            signed "$APP/Control"
+            rename "$APP" app.probe.renamed Renamed.app
+            xcrun simctl install "$UDID" Renamed.app
+            TEST_RUNNER_FIX=0 tap control app.probe.control
+            xcrun simctl terminate "$UDID" app.probe.control || true
+            TEST_RUNNER_FIX=0 tap renamed app.probe.renamed
+            TEST_RUNNER_FIX=1 tap renamed-fixed app.probe.renamed
+            xcrun simctl terminate "$UDID" app.probe.renamed || true
+            TEST_RUNNER_FIX=1 tap control-fixed app.probe.control
+          else
+            APP=build/Build/Products/Debug-iphonesimulator/Kultr.app
+            signed "$APP/Kultr"; signed "$APP/Kultr.debug.dylib"
+            rename "$APP" app.kultr.ios.ABCDE12345 Renamed.app
+            kultr kultr-renamed app.kultr.ios.ABCDE12345 Renamed.app
+            kultr kultr app.kultr.ios "$APP"
+          fi
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with: { name: "shots-${{ matrix.ios }}", path: shots/, if-no-files-found: ignore, retention-days: 1 }
+        with: { name: "shots-${{ matrix.ios }}-${{ matrix.what }}", path: shots/, if-no-files-found: ignore, retention-days: 1 }
   pictures:
     needs: probe
     if: always()
@@ -89,7 +118,7 @@ jobs:
     steps:
       - run: |
           mkdir shots
-          for v in 26 27; do gh run download "$GITHUB_RUN_ID" --name shots-$v --dir shots || true; done
+          for v in 26-control 27-control 26-kultr 27-kultr; do gh run download "$GITHUB_RUN_ID" --name shots-$v --dir shots || true; done
           cd shots && git init -q && git checkout -q -b ci-screenshots && git add .
           git -c user.name="Kultr CI" -c user.email="ci@kultr.invalid" commit -qm "Screenshots for ${GITHUB_SHA}"
           git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-screenshots
