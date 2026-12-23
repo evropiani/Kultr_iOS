@@ -120,6 +120,8 @@ enum AudioTagReader {
             tags.fill(from: readMPEGLength(source, at: offset))
             tags.fill(from: readID3v1(source))
         }
+        // No song is a year long: a length like that is a damaged header or a made-up tag.
+        if let length = tags.durationMs, length <= 0 || length > 366 * 86_400_000 { tags.durationMs = nil }
         return tags
     }
 
@@ -446,7 +448,7 @@ enum AudioTagReader {
                     let duration = version == 1 && b.count >= 32
                         ? (Int64(bigEndian(b, 24, 4)) << 32) | Int64(bigEndian(b, 28, 4))
                         : Int64(bigEndian(b, 16, 4))
-                    if timescale > 0 && duration > 0 { tags.durationMs = duration * 1000 / Int64(timescale) }
+                    if timescale > 0 && duration > 0 && duration < Int64.max / 1000 { tags.durationMs = duration * 1000 / Int64(timescale) }
                 } else if child == "udta" {
                     for (meta, metaStart, metaLength) in atoms(source, from: childStart, to: childStart + childLength) where meta == "meta" {
                         // "meta" is a full atom: a version and flags before its children.
@@ -511,7 +513,8 @@ enum AudioTagReader {
             } else if size == 0 {
                 size = end - offset
             }
-            guard size >= headerLength, offset + size <= end else { break }
+            // Compared without adding: a damaged file can claim a size that no number holds.
+            guard size >= headerLength, size <= end - offset else { break }
             let type = String(decoding: header[4..<8], as: UTF8.self)
             let latin = String(bytes: header[4..<8], encoding: .isoLatin1) ?? type
             result.append((latin, offset + headerLength, size - headerLength))

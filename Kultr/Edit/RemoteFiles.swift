@@ -70,18 +70,37 @@ private struct SendableFile: @unchecked Sendable {
 }
 
 final class SFTPFiles: RemoteFiles {
-    private let client: SSHClient
-    private let sftp: SFTPClient
+    private struct Line {
+        let client: SSHClient
+        let sftp: SFTPClient
+        let key: String?
+
+        func close() async {
+            try? await sftp.close()
+            try? await client.close()
+        }
+    }
+
+    private var line: Line
+    private var sftp: SFTPClient { line.sftp }
     /** The server's key as it was presented, to remember after the first connection. */
     let hostKey: String?
+    private let dial: (String?) async throws -> Line
 
-    private init(client: SSHClient, sftp: SFTPClient, hostKey: String?) {
-        self.client = client
-        self.sftp = sftp
-        self.hostKey = hostKey
+    private init(line: Line, dial: @escaping (String?) async throws -> Line) {
+        self.line = line
+        self.dial = dial
+        hostKey = line.key
     }
 
     static func connect(host: String, port: Int, username: String, password: String, trustedKey: String?) async throws -> SFTPFiles {
+        let dial = { (key: String?) async throws -> Line in
+            try await open(host: host, port: port, username: username, password: password, trustedKey: key)
+        }
+        return SFTPFiles(line: try await dial(trustedKey), dial: dial)
+    }
+
+    private static func open(host: String, port: Int, username: String, password: String, trustedKey: String?) async throws -> Line {
         let check = HostKeyCheck(expected: trustedKey)
         do {
             let client = try await SSHClient.connect(
@@ -93,7 +112,7 @@ final class SFTPFiles: RemoteFiles {
                 connectTimeout: .seconds(20)
             )
             let sftp = try await client.openSFTP()
-            return SFTPFiles(client: client, sftp: sftp, hostKey: check.seen)
+            return Line(client: client, sftp: sftp, key: check.seen)
         } catch let error as EditError {
             throw error
         } catch {
@@ -101,9 +120,15 @@ final class SFTPFiles: RemoteFiles {
         }
     }
 
+    /** What the server answered when it said no. Citadel mostly throws the answer as it is, seldom wrapped. */
+    private static func answer(_ error: Error) -> SFTPMessage.Status? {
+        if let status = error as? SFTPMessage.Status { return status }
+        if case SFTPError.errorStatus(let status) = error { return status }
+        return nil
+    }
+
     static func describe(_ error: Error) -> String {
-        if let status = error as? SFTPMessage.Status { return status.message.isEmpty ? "\(status.errorCode)" : status.message }
-        if case SFTPError.errorStatus(let status) = error { return status.message.isEmpty ? "\(status.errorCode)" : status.message }
+        if let status = answer(error) { return status.message.isEmpty ? "\(status.errorCode)" : status.message }
         let text = String(describing: error)
         return text.count > 120 ? String(text.prefix(120)) + "…" : text
     }
@@ -173,27 +198,37 @@ final class SFTPFiles: RemoteFiles {
             if let error = error as? EditError { throw error }
             throw EditError("Uploading failed: \(Self.describe(error)). Nothing was changed.")
         }
-        // Swap: the original steps aside, the new file takes its name, then the original goes.
-        try? await sftp.remove(at: old)
-        do {
-            try await sftp.rename(at: path, to: old)
-        } catch {
-            try? await sftp.remove(at: upload)
-            throw EditError("The file on the server couldn't be replaced: \(Self.describe(error)). Is it writable for this user? Nothing was changed.")
+        // From here on it isn't broken off halfway, not even when the editor is closed.
+        let swap = FileSwap(files: self, target: path, upload: upload, old: old, bytes: Int64(data.count))
+        switch await Task(operation: { await swap.run() }).value {
+        case .done: return
+        case .unchanged:
+            let why = swap.why.map(Self.describe) ?? ""
+            throw EditError("The file on the server couldn't be replaced: \(why). Is it writable for this user? Nothing was changed.")
+        case .unsure: throw SwapUnsureError()
         }
-        do {
-            try await sftp.rename(at: upload, to: path)
-        } catch {
-            try? await sftp.rename(at: old, to: path)
-            try? await sftp.remove(at: upload)
-            throw EditError("The file on the server couldn't be replaced: \(Self.describe(error)). Nothing was changed.")
-        }
-        try? await sftp.remove(at: old)
     }
 
-    func close() async {
-        try? await sftp.close()
-        try? await client.close()
+    func close() async { await line.close() }
+}
+
+extension SFTPFiles: SwapFiles {
+    func exactSize(_ path: String) async throws -> Int64? {
+        do {
+            return Int64(try await sftp.getAttributes(at: path).size ?? 0)
+        } catch where Self.answer(error)?.errorCode == .noSuchFile {
+            return nil
+        }
+    }
+
+    func rename(_ from: String, to: String) async throws { try await sftp.rename(at: from, to: to) }
+
+    func remove(_ path: String) async throws { try await sftp.remove(at: path) }
+
+    /** Opens the connection again, to the same server with the same key. */
+    func reconnect() async throws {
+        await line.close()
+        line = try await dial(hostKey)
     }
 }
 
@@ -268,16 +303,58 @@ final class WebDAVFiles: RemoteFiles {
         let upload = RemotePath.sibling(path, "kultr-upload")
         let put = request("PUT", upload, headers: ["Content-Type": "application/octet-stream"])
         let delegate = UploadProgress(progress)
-        let (_, response) = try await session.upload(for: put, fromFile: local, delegate: delegate)
-        let status = try check(response, "upload")
-        guard (200..<300).contains(status) else { throw EditError("Uploading failed (the server answered \(status)). Nothing was changed.") }
-        let move = request("MOVE", upload, headers: ["Destination": url(path).absoluteString, "Overwrite": "T"])
-        let (_, moved) = try await session.data(for: move)
-        let moveStatus = try check(moved, "move")
-        guard (200..<300).contains(moveStatus) else {
+        do {
+            let (_, response) = try await session.upload(for: put, fromFile: local, delegate: delegate)
+            let status = try check(response, "upload")
+            guard (200..<300).contains(status) else { throw EditError("Uploading failed (the server answered \(status)). Nothing was changed.") }
+        } catch {
             _ = try? await session.data(for: request("DELETE", upload))
-            throw EditError("The file on the server couldn't be replaced (the server answered \(moveStatus)). Nothing was changed.")
+            if error is EditError { throw error }
+            throw EditError("Uploading failed: \(SFTPFiles.describe(error)). Nothing was changed.")
         }
+        try await Task(operation: { try await self.swapIn(upload, path) }).value
+    }
+
+    /**
+     * WebDAV replaces in one step, but its answer can get lost, and some
+     * servers take the old file away first. So look before saying anything.
+     */
+    private func swapIn(_ upload: String, _ path: String) async throws {
+        let move = request("MOVE", upload, headers: ["Destination": url(path).absoluteString, "Overwrite": "T"])
+        /** Nil when it went through, otherwise what the server said. */
+        func refused() async throws -> String? {
+            let (_, response) = try await session.data(for: move)
+            let status = try check(response, "move")
+            return (200..<300).contains(status) ? nil : "the server answered \(status)"
+        }
+        let why: String
+        do {
+            guard let answer = try await refused() else { return }
+            why = answer
+        } catch {
+            why = (error as? URLError)?.localizedDescription.trimmingCharacters(in: CharacterSet(charactersIn: ".")) ?? SFTPFiles.describe(error)
+        }
+        for attempt in 0..<3 {
+            if attempt > 0 { try? await Task.sleep(nanoseconds: UInt64(attempt) * 1_500_000_000) }
+            var changed: Bool?
+            do {
+                let there = try await size(of: path) != nil
+                let waiting = try await size(of: upload) != nil
+                if there {
+                    changed = !waiting
+                } else if waiting, try await refused() == nil {
+                    // The old file is gone and the new one still waited: that finished the job.
+                    changed = true
+                }
+            } catch {
+                continue
+            }
+            guard let changed else { continue }
+            if changed { return }
+            _ = try? await session.data(for: request("DELETE", upload))
+            throw EditError("The file on the server couldn't be replaced: \(why). Nothing was changed.")
+        }
+        throw SwapUnsureError()
     }
 
     func close() async {
@@ -329,7 +406,7 @@ final class DAVParser: NSObject, XMLParserDelegate {
     func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName: String?) {
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         switch elementName.lowercased() {
-        case "href": current?.href = value
+        case "href": if current?.href.isEmpty == true { current?.href = value }
         case "getcontentlength": current?.length = Int64(value)
         case "response":
             if let current { entries.append(current) }

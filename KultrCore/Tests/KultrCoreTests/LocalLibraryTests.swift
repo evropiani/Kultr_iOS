@@ -58,6 +58,41 @@ final class LocalCatalogTests: XCTestCase {
         XCTAssertEqual(Set(catalog.artists.map { $0.name }), ["A", "B", "C"])
     }
 
+    func testFoldersThatCannotBeReadKeepTheirSongs() {
+        let one = track("1.flac", "Music/Big/CD1", album: "Big", artist: "C", albumArtist: "C", genre: "Rock")
+        let here = track("b.mp3", "Music/Here", album: "Here", artist: "E", genre: "Folk")
+        let all = LocalCatalogBuilder.build([
+            one, track("2.flac", "Music/Big/CD2", album: "Big", artist: "C", albumArtist: "C", genre: "Rock"),
+            track("a.mp3", "Music/Card", album: "Card", artist: "D", genre: "Folk"), here,
+        ])
+        let closed: Set<String> = ["folder|Music/Big/CD2", "folder|Music/Card"]
+        let kept = all.songs.filter { mayBeHidden($0.path ?? "", in: closed) }.map { song -> Song in
+            var copy = song
+            copy.starred = "yes"
+            return copy
+        }
+        let catalog = LocalCatalogBuilder.build([one, here]).keeping(
+            kept,
+            album: { id in all.albums.first { $0.id == id } },
+            artist: { id in all.artists.first { $0.id == id } }
+        )
+        XCTAssertEqual(Set(catalog.songs.map { $0.id }), Set(all.songs.map { $0.id }))
+        XCTAssertEqual(
+            Dictionary(uniqueKeysWithValues: catalog.albums.map { ($0.id, $0.songCount) }),
+            Dictionary(uniqueKeysWithValues: all.albums.map { ($0.id, $0.songCount) })
+        )
+        XCTAssertEqual(Set(catalog.artists.map { $0.id }), Set(all.artists.map { $0.id }))
+        XCTAssertEqual(Set(catalog.genres), Set(all.genres))
+        XCTAssertEqual(catalog.songs.filter { $0.starred == "yes" }.count, 2)
+    }
+
+    func testWhatMayBeInAFolderThatCannotBeRead() {
+        let closed: Set<String> = ["f|B", "g|", "f|C/waiting.mp3"]
+        for path in ["f|B/c.mp3", "f|B/x/c.mp3", "g|anything.mp3", "g|a/b.mp3", "f|C/waiting.mp3"] { XCTAssertTrue(mayBeHidden(path, in: closed), path) }
+        for path in ["f|BB/d.mp3", "f|a.mp3", "f|C/other.mp3", "h|B/c.mp3"] { XCTAssertFalse(mayBeHidden(path, in: closed), path) }
+        XCTAssertFalse(mayBeHidden("f|a.mp3", in: []))
+    }
+
     func testCompilationsWithoutAnAlbumArtistAreByVariousArtists() {
         let catalog = LocalCatalogBuilder.build([
             track("1.mp3", "Music/Mix", album: "Mix", artist: "X", genre: "House"),

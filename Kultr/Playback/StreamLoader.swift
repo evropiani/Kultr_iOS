@@ -37,10 +37,16 @@ final class StreamCache: @unchecked Sendable {
         return url
     }
 
-    func store(_ file: URL, as target: URL) {
+    /** Keeps [file], all [bytes] of it, as [target]. It gets that name only once it is whole: a full disk must not leave half a song. */
+    func store(_ file: URL, as target: URL, bytes: Int64) {
         let manager = FileManager.default
+        let copy = directory.appendingPathComponent("new-\(UUID().uuidString)")
+        defer { try? manager.removeItem(at: copy) }
+        guard (try? manager.copyItem(at: file, to: copy)) != nil,
+              (try? manager.attributesOfItem(atPath: copy.path)[.size] as? NSNumber)?.int64Value == bytes
+        else { return }
         try? manager.removeItem(at: target)
-        guard (try? manager.copyItem(at: file, to: target)) != nil else { return }
+        guard (try? manager.moveItem(at: copy, to: target)) != nil else { return }
         trim()
     }
 
@@ -127,6 +133,12 @@ final class StreamingResource: NSObject, AVAssetResourceLoaderDelegate, URLSessi
     }
 
     private var ranges: [Int: RangeFetch] = [:]
+    /** How often in a row the server refused a ranged fetch; after a few, Kultr waits for the download instead. */
+    private var refusedRanges = 0
+    private var rangesPaused = false
+    private static let mostRefusals = 3
+    /** The disk is full: what comes after the bytes that are written goes straight from the server to the player. */
+    private var diskFull = false
     /** The complete copy in the cache, once the whole stream has arrived. */
     private var cachedFile: URL?
     private var onCached: [@Sendable (URL) -> Void] = []
@@ -263,8 +275,13 @@ final class StreamingResource: NSObject, AVAssetResourceLoaderDelegate, URLSessi
             if data.currentOffset >= end || (finished && data.currentOffset >= received) {
                 request.finishLoading()
                 done.append(request)
-            } else if !finished && data.currentOffset > received + Self.farAhead {
-                startRange(for: request, at: data.currentOffset)
+            } else if !finished && (diskFull || data.currentOffset > received + Self.farAhead) {
+                if refusedRanges < Self.mostRefusals {
+                    if !rangesPaused { startRange(for: request, at: data.currentOffset) }
+                } else if diskFull {
+                    request.finishLoading(with: NetworkError(message: "There is no room left on this iPhone to load this track."))
+                    done.append(request)
+                }
             }
         }
         if !done.isEmpty { pending.removeAll { req in done.contains { $0 === req } } }
@@ -301,9 +318,16 @@ final class StreamingResource: NSObject, AVAssetResourceLoaderDelegate, URLSessi
             if refused {
                 ranges[dataTask.taskIdentifier] = nil
                 completionHandler(.cancel)
-                serve()
+                // Not again at once: a server that refuses would be asked without end.
+                refusedRanges += 1
+                rangesPaused = true
+                queue.asyncAfter(deadline: .now() + .seconds(2 * refusedRanges)) { [weak self] in
+                    self?.rangesPaused = false
+                    self?.serve()
+                }
                 return
             }
+            refusedRanges = 0
             // A server that ignores Range sends the whole file again; skip to our offset.
             fetch.skip = status == 206 ? 0 : fetch.start
             completionHandler(.allow)
@@ -314,9 +338,17 @@ final class StreamingResource: NSObject, AVAssetResourceLoaderDelegate, URLSessi
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         if dataTask === mainTask {
-            _ = try? writer?.seekToEnd()
-            try? writer?.write(contentsOf: data)
-            received += Int64(data.count)
+            guard !diskFull else { return }
+            do {
+                guard let writer else { throw CocoaError(.fileWriteUnknown) }
+                try writer.seek(toOffset: UInt64(received))
+                try writer.write(contentsOf: data)
+                received += Int64(data.count)
+            } catch {
+                diskFull = true
+                PlaybackLog.note("The stream couldn't be kept after \(received / 1024) KB: \((error as NSError).domain) \((error as NSError).code)")
+                dataTask.cancel()
+            }
             serve()
             return
         }
@@ -374,10 +406,10 @@ final class StreamingResource: NSObject, AVAssetResourceLoaderDelegate, URLSessi
     }
 
     private func commitToCache() {
-        guard let cacheTarget, received > 0 else { return }
+        guard let cacheTarget, received > 0, received == expected else { return }
         try? writer?.synchronize()
         // On this queue, so the file cannot be deleted by invalidate() mid-copy.
-        StreamCache.shared.store(tempURL, as: cacheTarget)
+        StreamCache.shared.store(tempURL, as: cacheTarget, bytes: received)
         guard FileManager.default.fileExists(atPath: cacheTarget.path) else { return }
         cachedFile = cacheTarget
         let waiting = onCached

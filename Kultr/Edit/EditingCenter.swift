@@ -175,7 +175,11 @@ final class EditingCenter {
         }
         let delegate = OriginalDownload(progress)
         let (downloaded, response) = try await graph.auth.session.download(from: url, delegate: delegate)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+        // A Subsonic server says no with status 200 and a message in JSON or XML.
+        let type = (response.mimeType ?? "").lowercased()
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              !type.hasSuffix("json"), !type.hasSuffix("xml"), type != "text/html"
+        else {
             throw EditError("The server didn't send the file. Downloads may be switched off for this account.")
         }
         let ext = (song.suffix ?? "").isEmpty ? (http.suggestedFilename.map { URL(fileURLWithPath: $0).pathExtension } ?? "mp3") : song.suffix!.lowercased()
@@ -225,6 +229,9 @@ final class EditingCenter {
         let backup = try backups.add(original: original, song: song, profileId: profile.id, remotePath: path, local: false)
         do {
             try await files.replace(path, with: edited, progress: progress)
+        } catch let error as SwapUnsureError {
+            // The original may be nowhere else now.
+            throw error
         } catch {
             backups.remove(backup)
             throw error

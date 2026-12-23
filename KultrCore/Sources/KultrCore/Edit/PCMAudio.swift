@@ -58,7 +58,7 @@ enum PCMAudio {
             rate = Double(Bytes.le(fmt, 4, 4))
             align = Bytes.le(fmt, 12, 2)
         }
-        guard rate > 0, align > 0 else { return nil }
+        guard rate > 0, rate < 10_000_000, align > 0 else { return nil }
         return Layout(aiff: aiff, formType: Bytes.fourCC(b, 8), chunks: chunks, sampleRate: rate, blockAlign: align)
     }
 

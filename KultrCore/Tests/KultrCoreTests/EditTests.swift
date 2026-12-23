@@ -384,6 +384,26 @@ final class TagWriterTests: XCTestCase {
         XCTAssertNil(EditableFormat.detect(Array("OggS-not-supported".utf8), fileExtension: "ogg"))
     }
 
+    func testAServersAnswerIsNotAnMP3() {
+        let json = #"{"subsonic-response":{"status":"failed","version":"1.16.1","error":{"code":50,"message":"not allowed"}}}"#
+        let xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><subsonic-response status=\"failed\"><error code=\"50\"/></subsonic-response>"
+        for answer in [json, xml, "<html>Sign in</html>", ""] {
+            XCTAssertNil(EditableFormat.detect(Array(answer.utf8), fileExtension: "mp3"), answer)
+        }
+        // Padding or junk before the first frame is fine in a file that is called .mp3.
+        let song = mp3(frames: 3, tag: [])
+        XCTAssertEqual(EditableFormat.detect([UInt8](repeating: 0, count: 300) + song, fileExtension: "mp3"), .mp3)
+        XCTAssertNil(EditableFormat.detect([UInt8](repeating: 0, count: 300) + song, fileExtension: "bin"))
+    }
+
+    func testDamagedFilesNeverTakeKultrDown() {
+        let tag = id3v23([id3Frame("TIT2", [0] + Array("Title".utf8)), id3Frame("TLEN", [0] + Array("9223372036854775807".utf8))])
+        readDamaged(mp3(frames: 6, tag: tag), fileExtension: "mp3")
+        readDamaged(flac(comments: ["TITLE=One", "ARTIST=Two"], picture: true), fileExtension: "flac")
+        readDamaged(mp4(withTags: true).file, fileExtension: "m4a")
+        readDamaged(wav(seconds: 1, rate: 8_000, info: true), fileExtension: "wav", count: 400)
+    }
+
     func testChangesOnlyWhatDiffers() {
         var old = TagValues()
         old[.title] = "Same"

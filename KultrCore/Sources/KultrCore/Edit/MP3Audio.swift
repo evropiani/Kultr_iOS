@@ -59,6 +59,15 @@ enum MP3Audio {
         )
     }
 
+    /** Whether MP3 sound begins a little after [offset]: some files have padding or junk before their first frame. */
+    static func startsSoon(_ b: [UInt8], after offset: Int) -> Bool {
+        guard offset < b.count else { return false }
+        return (offset..<min(b.count, offset + 128 * 1024)).contains { i in
+            guard let first = frame(b, at: i) else { return false }
+            return frame(b, at: first.offset + first.length) != nil
+        }
+    }
+
     /** Where the audio starts (after ID3v2) and ends (before APE, Lyrics3 and ID3v1 at the end). */
     static func audioBounds(_ b: [UInt8]) -> (start: Int, end: Int) {
         var start = 0

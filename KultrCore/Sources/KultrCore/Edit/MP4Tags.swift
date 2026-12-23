@@ -30,7 +30,8 @@ enum MP4Tags {
             } else if size == 0 {
                 size = end - offset
             }
-            guard size >= header, offset + size <= end else { break }
+            // Compared without adding: a damaged file can claim a size that no number holds.
+            guard size >= header, size <= end - offset else { break }
             result.append(Atom(type: Bytes.fourCC(b, offset + 4), start: offset, size: size, headerSize: header))
             offset += size
         }
@@ -275,10 +276,10 @@ enum MP4Tags {
     /** Adds [delta] to every chunk offset (stco, co64) in a moov atom. */
     static func shiftChunkOffsets(_ moov: inout [UInt8], by delta: Int) {
         let containers: Set<String> = ["moov", "trak", "mdia", "minf", "stbl"]
-        func walk(_ start: Int, _ end: Int) {
+        func walk(_ start: Int, _ end: Int, depth: Int = 0) {
             for child in atoms(moov, from: start, to: end) {
                 if containers.contains(child.type) {
-                    walk(child.contentStart, child.end)
+                    if depth < 8 { walk(child.contentStart, child.end, depth: depth + 1) }
                 } else if child.type == "stco" || child.type == "co64" {
                     let wide = child.type == "co64"
                     let count = Bytes.be(moov, child.contentStart + 4, 4)
@@ -286,7 +287,7 @@ enum MP4Tags {
                     for _ in 0..<count {
                         let width = wide ? 8 : 4
                         guard i + width <= child.end else { break }
-                        let value = Bytes.be(moov, i, width) + delta
+                        let value = Bytes.be(moov, i, width) &+ delta
                         let bytes = Bytes.be(value, width)
                         for k in 0..<width { moov[i + k] = bytes[k] }
                         i += width

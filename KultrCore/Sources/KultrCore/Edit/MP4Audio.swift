@@ -49,7 +49,15 @@ enum MP4Audio {
 
     /** mvhd and mdhd: the timescale and the duration, by version. */
     private static func timescale(_ b: [UInt8], _ header: Atom) -> Int64 {
-        Int64(Bytes.be(b, header.contentStart + (b[header.contentStart] == 1 ? 20 : 12), 4))
+        Int64(Bytes.be(b, header.contentStart + (Bytes.be(b, header.contentStart, 1) == 1 ? 20 : 12), 4))
+    }
+
+    /** [value] * [by] / [over], for lengths a damaged file may give as anything: too big ones stay big instead of overflowing. */
+    static func scaled(_ value: Int64, _ by: Int64, _ over: Int64) -> Int64 {
+        guard over > 0 else { return 0 }
+        let (product, overflow) = value.multipliedReportingOverflow(by: by)
+        if !overflow { return product / over }
+        return Int64(max(-1e18, min(1e18, Double(value) * Double(by) / Double(over))))
     }
 
     private static func isSound(_ b: [UInt8], _ trak: Atom) -> Bool {
@@ -73,7 +81,7 @@ enum MP4Audio {
         guard let stsz = child(b, stbl, "stsz") else { throw EditError("Kultr can't cut this M4A (compact sample sizes).") }
         let uniform = Bytes.be(b, stsz.contentStart + 4, 4)
         let count = Bytes.be(b, stsz.contentStart + 8, 4)
-        guard count > 0, uniform != 0 || stsz.contentStart + 12 + count * 4 <= stsz.end else { throw EditError.damaged }
+        guard count > 0, uniform != 0 ? count <= b.count / uniform : stsz.contentStart + 12 + count * 4 <= stsz.end else { throw EditError.damaged }
         let sizes = (0..<count).map { uniform != 0 ? uniform : Bytes.be(b, stsz.contentStart + 12 + $0 * 4, 4) }
 
         // Chunk offsets.
@@ -104,13 +112,13 @@ enum MP4Audio {
         for (index, start) in chunks.enumerated() {
             while entry + 1 < entries.count && entries[entry + 1].first <= index + 1 { entry += 1 }
             var position = start
-            for _ in 0..<entries[entry].perChunk where offsets.count < count {
+            for _ in 0..<min(entries[entry].perChunk, count - offsets.count) {
                 offsets.append(position)
-                position += sizes[offsets.count - 1]
+                position &+= sizes[offsets.count - 1]
             }
         }
         guard offsets.count == count else { throw EditError.damaged }
-        for (k, offset) in offsets.enumerated() where offset < 0 || offset + sizes[k] > b.count { throw EditError.damaged }
+        for (k, offset) in offsets.enumerated() where offset < 0 || offset > b.count - sizes[k] { throw EditError.damaged }
 
         // Durations.
         guard let stts = child(b, stbl, "stts") else { throw EditError.damaged }
@@ -123,7 +131,7 @@ enum MP4Audio {
             let at = stts.contentStart + 8 + run * 8
             let n = Bytes.be(b, at, 4)
             let delta = Int64(Bytes.be(b, at + 4, 4))
-            for _ in 0..<n where samples.count < count {
+            for _ in 0..<min(n, count - samples.count) {
                 let k = samples.count
                 samples.append(Sample(offset: offsets[k], size: sizes[k], time: time, duration: delta))
                 time += delta
@@ -135,7 +143,7 @@ enum MP4Audio {
         var mediaStart: Int64 = 0
         var presented: Int64?
         if let elst = path(b, trak, ["edts", "elst"]) {
-            let wide = b[elst.contentStart] == 1
+            let wide = Bytes.be(b, elst.contentStart, 1) == 1
             let width = wide ? 8 : 4
             let n = Bytes.be(b, elst.contentStart + 4, 4)
             var at = elst.contentStart + 8
@@ -146,8 +154,8 @@ enum MP4Audio {
                 if !wide && start == 0xFFFF_FFFF { start = -1 }
                 at += width * 2 + 4
                 if start >= 0 {
-                    mediaStart = start
-                    if segment > 0 && movieScale > 0 { presented = segment * scale / movieScale }
+                    mediaStart = min(start, time)
+                    if segment > 0 && movieScale > 0 { presented = min(scaled(segment, scale, movieScale), time) }
                     break
                 }
             }
@@ -164,8 +172,11 @@ enum MP4Audio {
         let total = track.mediaDuration
         let playedEnd = min(total, track.mediaStart + (track.presented ?? (total - track.mediaStart)))
         let ranges = kept
-            .map { (track.mediaStart + $0.lowerBound * scale / 1000)..<min(playedEnd, track.mediaStart + $0.upperBound * scale / 1000) }
-            .filter { !$0.isEmpty }
+            .compactMap { piece -> Range<Int64>? in
+                let from = track.mediaStart + scaled(piece.lowerBound, scale, 1000)
+                let to = min(playedEnd, track.mediaStart + scaled(piece.upperBound, scale, 1000))
+                return from < to ? from..<to : nil
+            }
         guard let first = ranges.first, let last = ranges.last else { throw EditError("Nothing would be left of the song.") }
 
         func containing(_ time: Int64) -> Int {
@@ -211,7 +222,7 @@ enum MP4Audio {
         let (indices, mediaStart, presented) = try plan(track, kept: kept)
         let samples = indices.map { track.samples[$0] }
         let movieScale = child(b, moov, "mvhd").map { timescale(b, $0) } ?? track.timescale
-        let moviePresented = presented * movieScale / track.timescale
+        let moviePresented = scaled(presented, movieScale, track.timescale)
         let mediaDuration = samples.reduce(Int64(0)) { $0 + $1.duration }
         let dataSize = samples.reduce(0) { $0 + $1.size }
         guard let ftyp = MP4Tags.atoms(b, from: 0, to: b.count).first(where: { $0.type == "ftyp" }) else { throw EditError.damaged }
@@ -313,7 +324,7 @@ enum MP4Audio {
     /** A copy of a version-0 or version-1 header atom with a new duration. */
     private static func withDuration(_ b: [UInt8], _ atom: Atom, _ duration: Int64, v0: Int, v1: Int) -> [UInt8] {
         var bytes = Array(b[atom.start..<atom.end])
-        let wide = b[atom.contentStart] == 1
+        let wide = Bytes.be(b, atom.contentStart, 1) == 1
         let at = atom.headerSize + (wide ? v1 : v0)
         let width = wide ? 8 : 4
         guard at + width <= bytes.count else { return bytes }

@@ -39,6 +39,27 @@ final class MP4CutTests: XCTestCase {
         }
     }
 
+    func testDamagedFilesNeverTakeKultrDown() {
+        readDamaged(song(edit: (start: 200, length: 9_500)), fileExtension: "m4a")
+    }
+
+    func testSizesNoNumberCanHoldAreRefused() {
+        // Two boxes: a small one, then one that says it is as long as a number can be.
+        let huge: [UInt8] = u32(1) + Bytes.fourCC("moov") + [0x7F] + [UInt8](repeating: 0xFF, count: 7)
+        let b = atom("ftyp", Bytes.fourCC("M4A ") + u32(0)) + huge + [UInt8](repeating: 0, count: 32)
+        XCTAssertEqual(MP4Tags.atoms(b, from: 0, to: b.count).map { $0.type }, ["ftyp"])
+        XCTAssertEqual(AudioTagReader.read(DataSource(data: Data(b)), fileExtension: "m4a"), AudioTags())
+        // A length of 292 million years, in a version-1 movie header.
+        let most: [UInt8] = [0x7F] + [UInt8](repeating: 0xFF, count: 7)
+        var header: [UInt8] = [1, 0, 0, 0] + [UInt8](repeating: 0, count: 16)
+        header += u32(1) + most + [UInt8](repeating: 0, count: 80)
+        let long = atom("mvhd", header)
+        let c = atom("ftyp", Bytes.fourCC("M4A ") + u32(0)) + atom("moov", long)
+        XCTAssertNil(AudioTagReader.read(DataSource(data: Data(c)), fileExtension: "m4a").durationMs)
+        XCTAssertEqual(MP4Audio.scaled(9_500, 44_100, 1_000), 418_950)
+        XCTAssertGreaterThan(MP4Audio.scaled(.max, 44_100, 1_000), 1_000_000_000_000)
+    }
+
     func testReadsTheSampleTable() throws {
         let b = song()
         let track = try MP4Audio.soundTrack(b).track

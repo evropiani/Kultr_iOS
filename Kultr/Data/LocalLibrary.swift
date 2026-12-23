@@ -141,6 +141,8 @@ private final class LocalScanner: @unchecked Sendable {
     /** Cover image per folder key, best name first (cover.jpg before folder.jpg and so on). */
     private var covers: [String: (rank: Int, url: URL)] = [:]
     private var waitingForICloud = 0
+    /** Places that couldn't be looked into this time: "folder id|" for a whole folder, "folder id|path" for one in it or a file. */
+    private var closed: Set<String> = []
 
     private static let audioExtensions: Set<String> = ["mp3", "m4a", "m4b", "mp4", "aac", "alac", "flac", "wav", "wave", "aif", "aiff", "aifc", "caf"]
     private static let imageExtensions: Set<String> = ["jpg", "jpeg", "png", "webp", "heic"]
@@ -166,11 +168,10 @@ private final class LocalScanner: @unchecked Sendable {
 
         // ------------------------------------------------------------ walk --
         var files: [Found] = []
-        var unreadable = 0
         for (folder, root) in roots {
             try Task.checkCancellation()
             guard let root, walk(folder: folder, root: root, into: &files) else {
-                unreadable += 1
+                closed.insert(folder.id + "|")
                 errors.append("Kultr can no longer open “\(folder.name)”. Choose it again in Settings → Music on this phone.")
                 continue
             }
@@ -226,42 +227,49 @@ private final class LocalScanner: @unchecked Sendable {
         }
 
         // Favourites and ratings of albums and artists belong to the person, not the files.
-        let albums: [Album] = catalog.albums.map { album in
+        let foundAlbums: [Album] = catalog.albums.map { album in
             var copy = album
             copy.coverArt = album.coverArt ?? embedded[album.id]
             copy.starred = previousAlbums[album.id]?.starred
             copy.userRating = previousAlbums[album.id]?.userRating
             return copy
         }
-        let coverOf = Dictionary(albums.map { ($0.id, $0.coverArt) }, uniquingKeysWith: { a, _ in a })
-        let songs: [Song] = catalog.songs.map { song in
+        let coverOf = Dictionary(foundAlbums.map { ($0.id, $0.coverArt) }, uniquingKeysWith: { a, _ in a })
+        let foundSongs: [Song] = catalog.songs.map { song in
             var copy = song
             copy.coverArt = song.albumId.flatMap { coverOf[$0] ?? nil } ?? song.coverArt
             return copy
         }
-        let artists: [Artist] = catalog.artists.map { artist in
+        let foundArtists: [Artist] = catalog.artists.map { artist in
             var copy = artist
-            copy.coverArt = albums.first { $0.artistId == artist.id && $0.coverArt != nil }?.coverArt
+            copy.coverArt = foundAlbums.first { $0.artistId == artist.id && $0.coverArt != nil }?.coverArt
             copy.starred = previousArtists[artist.id]?.starred
             copy.userRating = previousArtists[artist.id]?.userRating
             return copy
         }
+
+        // A folder that can't be read this time (a drive taken out, a file still in iCloud)
+        // isn't empty: its songs stay as they were, with their favourites and play counts.
+        let readPaths = Set(files.map { $0.track.path })
+        let kept = before.values
+            .filter { song in song.path.map { !readPaths.contains($0) && mayBeHidden($0, in: closed) } ?? false }
+            .sorted { ($0.path ?? "") < ($1.path ?? "") }
+        let everything = LocalCatalog(songs: foundSongs, albums: foundAlbums, artists: foundArtists, genres: catalog.genres)
+            .keeping(kept, album: { previousAlbums[$0] }, artist: { previousArtists[$0] })
+        let songs = everything.songs
+        let albums = everything.albums
+        let artists = everything.artists
 
         // ----------------------------------------------------------- store --
         onProgress(SyncProgress(phase: .cleanup, message: "Saving your library…", current: 1, total: 1, percent: 0.95))
         try await store.putArtists(artists)
         try await store.putAlbums(albums)
         try await store.replaceAlbumSongs(Dictionary(grouping: songs) { $0.albumId ?? "" })
-        try await store.replaceGenres(catalog.genres)
-        var albumsRemoved = 0
-        var songsRemoved = 0
-        // A folder that could not be opened (a drive taken out) must not empty the library.
-        if unreadable == 0 {
-            let albumIds = Set(albums.map { $0.id })
-            albumsRemoved = try await store.deleteAlbumsNotIn(albumIds)
-            _ = try await store.deleteArtistsNotIn(Set(artists.map { $0.id }))
-            songsRemoved = try await store.deleteSongsOutsideAlbums(albumIds)
-        }
+        try await store.replaceGenres(everything.genres)
+        let albumIds = Set(albums.map { $0.id })
+        let albumsRemoved = try await store.deleteAlbumsNotIn(albumIds)
+        _ = try await store.deleteArtistsNotIn(Set(artists.map { $0.id }))
+        let songsRemoved = try await store.deleteSongsOutsideAlbums(albumIds)
 
         let counts = try await store.counts()
         var state = try await store.syncState()
@@ -311,12 +319,23 @@ private final class LocalScanner: @unchecked Sendable {
 
     /** Every audio file under [root]; false if the folder cannot be read at all. */
     private func walk(folder: LocalFolder, root: URL, into out: inout [Found]) -> Bool {
+        var refused: [URL] = []
         let keys: [URLResourceKey] = [.isDirectoryKey, .contentModificationDateKey, .fileSizeKey, .ubiquitousItemDownloadingStatusKey]
         let base = root.resolvingSymlinksInPath().standardizedFileURL
         guard (try? base.checkResourceIsReachable()) == true,
-              let enumerator = FileManager.default.enumerator(at: base, includingPropertiesForKeys: keys, options: [.skipsPackageDescendants])
+              let enumerator = FileManager.default.enumerator(at: base, includingPropertiesForKeys: keys, options: [.skipsPackageDescendants], errorHandler: { url, _ in
+                  // One folder inside that can't be read doesn't end the walk.
+                  if !url.lastPathComponent.hasPrefix(".") { refused.append(url) }
+                  return true
+              })
         else { return false }
         let baseComponents = base.pathComponents
+        /** Where [url] is inside the folder, as the library keeps it; nil when it leads out of it. */
+        func place(_ url: URL) -> String? {
+            let components = url.resolvingSymlinksInPath().standardizedFileURL.pathComponents
+            guard components.count >= baseComponents.count, Array(components.prefix(baseComponents.count)) == baseComponents else { return nil }
+            return folder.id + "|" + components.dropFirst(baseComponents.count).joined(separator: "/")
+        }
         for case let url as URL in enumerator {
             let name = url.lastPathComponent
             let values = try? url.resourceValues(forKeys: Set(keys))
@@ -330,6 +349,7 @@ private final class LocalScanner: @unchecked Sendable {
                 if Self.audioExtensions.contains(real.pathExtension.lowercased()) {
                     try? FileManager.default.startDownloadingUbiquitousItem(at: real)
                     waitingForICloud += 1
+                    if let path = place(real) { closed.insert(path) }
                 }
                 continue
             }
@@ -352,6 +372,7 @@ private final class LocalScanner: @unchecked Sendable {
             if let status = values?.ubiquitousItemDownloadingStatus, status != .current {
                 try? FileManager.default.startDownloadingUbiquitousItem(at: url)
                 waitingForICloud += 1
+                if let path = place(url) { closed.insert(path) }
                 continue
             }
             let modified = values?.contentModificationDate.map { Int64($0.timeIntervalSince1970 * 1000) } ?? 0
@@ -368,6 +389,11 @@ private final class LocalScanner: @unchecked Sendable {
                 ),
                 url: url
             ))
+        }
+        if !refused.isEmpty {
+            // Its place can't be told: then any song in this folder may be the one that isn't seen.
+            for url in refused { closed.insert(place(url) ?? folder.id + "|") }
+            errors.append("\(Format.count(refused.count, "folder")) in “\(folder.name)” couldn't be read. \(refused.count == 1 ? "Its" : "Their") songs stay as they were.")
         }
         return true
     }

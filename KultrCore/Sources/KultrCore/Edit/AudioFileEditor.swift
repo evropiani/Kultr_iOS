@@ -11,9 +11,10 @@ enum EditableFormat: String, Sendable {
         var offset = 0
         while let (_, length) = ID3Tag.parse(b, at: offset) { offset += length }
         if Bytes.matches(b, offset, "fLaC") { return .flac }
-        let ext = fileExtension.lowercased()
-        if ["mp3", "mp2", "mpga"].contains(ext) || MP3Audio.frame(b, at: offset) != nil { return .mp3 }
-        return nil
+        if MP3Audio.frame(b, at: offset) != nil { return .mp3 }
+        // The name alone isn't enough: a server's error message can arrive under a song's name.
+        let named = ["mp3", "mp2", "mpga"].contains(fileExtension.lowercased())
+        return named && MP3Audio.startsSoon(b, after: offset) ? .mp3 : nil
     }
 
     /** The extension for a temporary copy, so AVFoundation knows what it is looking at. */
