@@ -3,14 +3,20 @@ import XCTest
 final class ProbeTests: XCTestCase {
     private let env = ProcessInfo.processInfo.environment
     private lazy var out = URL(fileURLWithPath: env["SHOTS"] ?? "/tmp/probe")
-    private lazy var name = env["VARIANT"] ?? "x"
+    private lazy var variant = env["VARIANT"] ?? "x"
     private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
 
+    private var said = ""
+    private func say(_ text: String) {
+        print("PROBE \(text)")
+        said += "PROBE \(text)\n"
+        try? said.write(to: out.appendingPathComponent("\(variant)-result.txt"), atomically: true, encoding: .utf8)
+    }
     private func shot(_ step: String) {
-        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: out.appendingPathComponent("\(name)-\(step).png"))
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: out.appendingPathComponent("\(variant)-\(step).png"))
     }
     private func dump(_ step: String) {
-        try? springboard.debugDescription.write(to: out.appendingPathComponent("\(name)-\(step).txt"), atomically: true, encoding: .utf8)
+        try? springboard.debugDescription.write(to: out.appendingPathComponent("\(variant)-\(step).txt"), atomically: true, encoding: .utf8)
     }
     private func state(_ app: XCUIApplication) -> String {
         switch app.state {
@@ -43,7 +49,7 @@ final class ProbeTests: XCTestCase {
         XCUIDevice.shared.press(.home)
         sleep(2)
         shot("1-home")
-        print("PROBE \(name) after home: \(state(app))")
+        say("\(variant) after home: \(state(app))")
 
         // The Lock Screen, twice: iOS 27's simulator shows the player from the second lock on.
         for round in 1...2 {
@@ -58,13 +64,13 @@ final class ProbeTests: XCTestCase {
         }
         dump("2-lock")
         if let e = title() {
-            print("PROBE \(name) lock screen title: type \(e.elementType.rawValue) '\(e.label)' \(e.frame)")
+            say("\(variant) lock screen title: type \(e.elementType.rawValue) '\(e.label)' \(e.frame)")
             e.tap()
             sleep(5)
             shot("3-lock-tapped")
-            print("PROBE \(name) after tapping the Lock Screen title: \(state(app))")
+            say("\(variant) after tapping the Lock Screen title: \(state(app))")
         } else {
-            print("PROBE \(name) no title on the Lock Screen")
+            say("\(variant) no title on the Lock Screen")
         }
 
         // Control Center.
@@ -76,21 +82,21 @@ final class ProbeTests: XCTestCase {
         shot("4-cc")
         dump("4-cc")
         if let e = title() {
-            print("PROBE \(name) Control Center title: type \(e.elementType.rawValue) '\(e.label)' \(e.frame)")
+            say("\(variant) Control Center title: type \(e.elementType.rawValue) '\(e.label)' \(e.frame)")
             e.tap()
             sleep(4)
             shot("5-cc-tapped")
             dump("5-cc-tapped")
-            print("PROBE \(name) after tapping the Control Center title: \(state(app))")
+            say("\(variant) after tapping the Control Center title: \(state(app))")
             if app.state != .runningForeground, let again = title() {
-                print("PROBE \(name) expanded title: type \(again.elementType.rawValue) '\(again.label)' \(again.frame)")
+                say("\(variant) expanded title: type \(again.elementType.rawValue) '\(again.label)' \(again.frame)")
                 again.tap()
                 sleep(4)
                 shot("6-cc-again")
-                print("PROBE \(name) after tapping the expanded title: \(state(app))")
+                say("\(variant) after tapping the expanded title: \(state(app))")
             }
         } else {
-            print("PROBE \(name) no title in Control Center")
+            say("\(variant) no title in Control Center")
         }
     }
 }

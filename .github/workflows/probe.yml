@@ -28,6 +28,11 @@ jobs:
           xcodebuild -version
           xcrun simctl list runtimes
           brew install xcodegen
+      - name: Build the probe
+        run: |
+          cd probe && xcodegen generate
+          xcodebuild build-for-testing -project Probe.xcodeproj -scheme Probe -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath ../pbuild > ../pbuild.log 2>&1 || { grep -E "error" ../pbuild.log | head -20; exit 1; }
       - name: Build Kultr
         if: matrix.what == 'kultr'
         run: |
@@ -35,11 +40,6 @@ jobs:
           xcodebuild build -project Kultr.xcodeproj -scheme Kultr -configuration Debug -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build -onlyUsePackageVersionsFromResolvedFile \
             CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO > build.log 2>&1 || { grep -E "error:" build.log | head; exit 1; }
-      - name: Build the probe
-        run: |
-          cd probe && xcodegen generate
-          xcodebuild build-for-testing -project Probe.xcodeproj -scheme Probe -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' -derivedDataPath ../pbuild > ../pbuild.log 2>&1 || { grep -E "error" ../pbuild.log | head -20; exit 1; }
       - name: Try the taps
         env:
           IOS: ${{ matrix.ios }}
@@ -72,7 +72,7 @@ jobs:
             TEST_RUNNER_VARIANT="$IOS-$1" TEST_RUNNER_TARGET="$2" \
               xcodebuild test-without-building -project probe/Probe.xcodeproj -scheme Probe -derivedDataPath pbuild \
               -destination "id=$UDID" -resultBundlePath "r-$1.xcresult" > "t-$1.log" 2>&1 || grep -E "error|failed" "t-$1.log" | head -5
-            grep PROBE "t-$1.log" || tail -20 "t-$1.log"
+            cat "shots/$IOS-$1-result.txt" || tail -20 "t-$1.log"
             xcrun simctl spawn "$UDID" log show --last 3m --style compact --predicate 'process == "SpringBoard" OR process == "mediaremoted"' 2>/dev/null \
               | grep -iE "open application|openApplication|nowplaying.*(launch|open)|launchNow|Received request to open|$2" | tail -150 > "shots/$IOS-$1-log.txt" || true
             xcrun simctl spawn "$UDID" log show --last 3m --style compact --info --debug --predicate 'process == "Control" OR process == "Kultr"' 2>/dev/null \
