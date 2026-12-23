@@ -392,7 +392,14 @@ final class LibraryRepository {
             let chunks = ids.chunked(200)
             let first = chunks.first ?? []
             var exists = false
-            if let id { exists = (try? await c.getPlaylist(id)) != nil }
+            if let id {
+                // Only a server that says it is gone makes a new one: with a bad connection there would soon be two.
+                do {
+                    exists = try await c.getPlaylist(id) != nil
+                } catch let error as SubsonicError where error.code == SubsonicError.notFound {
+                    exists = false
+                }
+            }
             if let id, exists {
                 try await c.replacePlaylist(id, songIds: first)
                 if let current = db?.playlist(id)?.playlist, current.name != name {
@@ -423,14 +430,18 @@ final class LibraryRepository {
         }
     }
 
-    func removeFromPlaylist(_ playlistId: String, _ indices: [Int]) async -> String? {
-        await attempt {
+    /** Takes the song at [index] of [shown], the playlist as it is on screen, out of it. */
+    func removeFromPlaylist(_ playlistId: String, shown: [Song], index: Int) async -> String? {
+        let ids = shown.map { $0.id }
+        return await attempt {
             if local {
-                let gone = Set(indices)
-                try editLocalPlaylist(playlistId) { ids in ids.enumerated().filter { !gone.contains($0.offset) }.map { $0.element } }
+                try editLocalPlaylist(playlistId) { current in
+                    guard let place = playlistIndex(shown: ids, index: index, current: current) else { return current }
+                    return Array(current[..<place] + current[(place + 1)...])
+                }
                 return
             }
-            try await client().updatePlaylist(playlistId, songIndexToRemove: indices.sorted(by: >))
+            try await client().removeFromPlaylist(playlistId, shown: ids, index: index)
             try await refreshPlaylistNow(playlistId)
         }
     }
@@ -497,7 +508,15 @@ final class LibraryRepository {
         let c = try client()
         var playlists: [Playlist] = []
         for summary in try await c.getPlaylists() {
-            playlists.append((try? await c.getPlaylist(summary.id)) ?? summary)
+            if var full = try? await c.getPlaylist(summary.id) {
+                full.entry = full.entry ?? []
+                playlists.append(full)
+            } else {
+                // Its songs couldn't be read: the ones stored for it stay (see replacePlaylists).
+                var bare = summary
+                bare.entry = nil
+                playlists.append(bare)
+            }
         }
         for playlist in playlists {
             if let entries = playlist.entry, !entries.isEmpty { try db.upsertSongs(entries) }

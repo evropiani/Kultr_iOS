@@ -268,6 +268,9 @@ struct OfflineContent: View {
     @State private var usage = DownloadUsage(count: 0, bytes: 0)
     @State private var selection = SongSelection()
     @State private var confirmClear = false
+    @State private var strays: [StrayDownload] = []
+    @State private var confirmStrays = false
+    @State private var strayToDelete: StrayDownload?
 
     var body: some View {
         let graph = AppGraph.shared
@@ -280,6 +283,11 @@ struct OfflineContent: View {
                         Text("\(Format.count(usage.count, "track")) on this phone · \(Format.bytes(usage.bytes))")
                             .font(KFont.titleMedium)
                             .foregroundStyle(c.ink)
+                        if !strays.isEmpty {
+                            Text("\(Format.number(strays.count)) no longer on your server")
+                                .font(KFont.bodySmall)
+                                .foregroundStyle(c.ink3)
+                        }
                         DownloadIndicator()
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 8) {
@@ -291,12 +299,15 @@ struct OfflineContent: View {
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
+                    if !strays.isEmpty { strayList }
                     if songs.isEmpty {
-                        EmptyState(
-                            icon: "checkmark.icloud",
-                            title: "Nothing on this phone yet",
-                            message: "Use Download on any album, artist, playlist or track — or drag it onto “Sync offline” — to keep it here for when you have no connection."
-                        )
+                        if strays.isEmpty {
+                            EmptyState(
+                                icon: "checkmark.icloud",
+                                title: "Nothing on this phone yet",
+                                message: "Use Download on any album, artist, playlist or track — or drag it onto “Sync offline” — to keep it here for when you have no connection."
+                            )
+                        }
                     } else {
                         if !albums.isEmpty {
                             SectionHeader("Albums") {
@@ -335,6 +346,20 @@ struct OfflineContent: View {
             }
             .sorted { $0.name.lowercased() < $1.name.lowercased() }
             songs = sorted
+            strays = await graph.offline.strays()
+        }
+        .task(id: strays.map { $0.id }) { await graph.offline.askForStrays(strays.map { $0.id }) }
+        .alert("Delete all", isPresented: $confirmStrays) {
+            Button("Cancel", role: .cancel) {}
+            Button("Delete", role: .destructive) { delete(strays) }
+        } message: {
+            Text("Delete \(strays.count == 1 ? "this download" : "these \(Format.number(strays.count)) downloads")? They are not on your server any more, so Kultr can't download them again.")
+        }
+        .alert("Delete the download", isPresented: Binding(get: { strayToDelete != nil }, set: { if !$0 { strayToDelete = nil } }), presenting: strayToDelete) { entry in
+            Button("Cancel", role: .cancel) {}
+            Button("Delete", role: .destructive) { delete([entry]) }
+        } message: { entry in
+            Text("Delete “\(entry.song.title)”? It is not on your server any more, so Kultr can't download it again.")
         }
         .alert("Remove every download?", isPresented: $confirmClear) {
             Button("Cancel", role: .cancel) {}
@@ -347,6 +372,77 @@ struct OfflineContent: View {
         } message: {
             Text("The files are deleted from this phone. Your library and playlists are not touched.")
         }
+    }
+
+    private func delete(_ entries: [StrayDownload]) {
+        Task { await AppGraph.shared.offline.remove(entries.map { $0.id }) }
+    }
+
+    /** The downloads whose song is no longer on the server: what they are, to play or delete. */
+    @ViewBuilder private var strayList: some View {
+        let graph = AppGraph.shared
+        let playing = graph.player.state.current?.id
+        SectionHeader("No longer on your server") {
+            Pill("Delete all", icon: "trash") { confirmStrays = true }
+        }
+        Text("These downloads count above, but your server doesn't have them any more: the file was removed there, or the song got a new entry after its file or tags changed.")
+            .font(KFont.bodySmall)
+            .foregroundStyle(theme.colors.ink3)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 4)
+        ForEach(Array(strays.enumerated()), id: \.element.id) { index, entry in
+            StrayRow(entry: entry, playing: entry.id == playing) {
+                graph.actions.play(strays.map { $0.song }, index)
+            } onDelete: {
+                // An older copy of a song that is still there can go without asking.
+                if entry.newer != nil { delete([entry]) } else { strayToDelete = entry }
+            }
+        }
+    }
+}
+
+private struct StrayRow: View {
+    @Environment(\.kultr) private var theme
+    let entry: StrayDownload
+    let playing: Bool
+    let onPlay: () -> Void
+    let onDelete: () -> Void
+
+    var body: some View {
+        let c = theme.colors
+        let song = entry.song
+        HStack(spacing: 12) {
+            Button(action: onPlay) {
+                HStack(spacing: 12) {
+                    Image(systemName: playing ? "waveform" : "play.fill")
+                        .foregroundStyle(playing ? c.accent : c.ink3)
+                        .frame(width: 22)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(song.title).foregroundStyle(playing ? c.accent : c.ink).lineLimit(1)
+                        Text(
+                            [song.artist, song.album, song.duration.map { Format.time(Double($0)) }, Format.bytes(entry.size)]
+                                .compactMap { $0 }.joined(separator: " · ")
+                        )
+                        .font(KFont.bodySmall)
+                        .foregroundStyle(c.ink3)
+                        .lineLimit(2)
+                        if entry.newer != nil {
+                            Text("An older copy: this song is on your server under a new entry.")
+                                .font(KFont.bodySmall)
+                                .foregroundStyle(c.ink3)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Plays it")
+            IconButton(icon: "trash", tint: c.ink3, label: "Delete the download of \(song.title)", action: onDelete)
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 4)
+        .padding(.vertical, 6)
     }
 }
 

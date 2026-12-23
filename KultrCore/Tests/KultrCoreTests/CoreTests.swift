@@ -710,6 +710,60 @@ final class DatabaseTests: XCTestCase {
         XCTAssertEqual(db.analysisCount(version: ANALYSIS_VERSION), 1)
     }
 
+    func testDownloadsThatLeftTheServerKeepTheirNames() throws {
+        let db = try LibraryDatabase(path: path)
+        func done(_ id: String) -> DownloadRow {
+            DownloadRow(songId: id, state: DownloadState.done, path: "\(id).mp3", size: 10, contentType: nil, requestedAt: 1, savedAt: 2, error: nil)
+        }
+        try db.replaceAlbumSongs(["al": [
+            Song(id: "a", title: "Stays", artist: "A", albumId: "al"),
+            Song(id: "b", title: "Goes", album: "Al", artist: "B", albumId: "al", duration: 61),
+        ]])
+        try db.upsertDownloads([done("a"), done("b"), done("c")])
+        XCTAssertTrue(db.strayDownloads().isEmpty, "a library that was never read says nothing")
+        try db.setSyncState(SyncState(lastFullSync: 1))
+        try db.replaceAlbumSongs(["al": [Song(id: "a", title: "Stays", artist: "A", albumId: "al")]])
+        let strays = db.strayDownloads()
+        XCTAssertEqual(strays.map { $0.songId }, ["c", "b"])
+        XCTAssertEqual(strays.last?.title, "Goes")
+        XCTAssertEqual(strays.last?.album, "Al")
+        XCTAssertEqual(strays.last?.duration, 61)
+        var named = strays[0]
+        named.title = "From its tags"
+        try db.setNames(named)
+        XCTAssertEqual(db.download("c")?.title, "From its tags")
+        XCTAssertEqual(db.downloadUsage().count, 3)
+        // Reading the library afresh doesn't lose the others' names.
+        try db.clearLibrary()
+        XCTAssertEqual(db.download("a")?.title, "Stays")
+        XCTAssertEqual(db.download("c")?.title, "From its tags")
+    }
+
+    func testOlderDatabasesAreBroughtUpToDate() throws {
+        do {
+            let db = try LibraryDatabase(path: path)
+            try db.upsertAlbums([Album(id: "al", name: "Al", songCount: 2)])
+            try db.replaceAlbumSongs(["al": [Song(id: "a", title: "Blue", artist: "A", albumId: "al", duration: 9)]])
+            try db.upsertDownloads([DownloadRow(songId: "a", state: DownloadState.done, path: "a.mp3", size: 1, contentType: nil, requestedAt: 1, savedAt: 2, error: nil)])
+            db.close()
+        }
+        // As Kultr 2.4 left it.
+        let raw = try SQLiteConnection(path: path)
+        try raw.executeScript("""
+            ALTER TABLE albums DROP COLUMN songsRead;
+            ALTER TABLE downloads DROP COLUMN title; ALTER TABLE downloads DROP COLUMN artist;
+            ALTER TABLE downloads DROP COLUMN album; ALTER TABLE downloads DROP COLUMN duration;
+            PRAGMA user_version = 2;
+            """)
+        raw.close()
+        let db = try LibraryDatabase(path: path)
+        XCTAssertEqual(db.song("a")?.title, "Blue")
+        XCTAssertEqual(db.download("a")?.title, "Blue")
+        XCTAssertEqual(db.download("a")?.duration, 9)
+        XCTAssertNil(db.albumStamps()["al"]?.songsRead)
+        XCTAssertEqual(db.albumStamps()["al"]?.songsStored, 1)
+    }
+
     func testRediscoverFindsLovedAlbumsNotPlayedForAYear() throws {
         let db = try LibraryDatabase(path: path)
         let now = Format.isoMs("2026-11-02T00:00:00Z")!
@@ -748,17 +802,22 @@ final class MemoryStore: LibraryStore, @unchecked Sendable {
     var playlists: [Playlist] = []
     var genres: [Genre] = []
     var state = SyncState()
+    private var songsRead: [String: Int] = [:]
 
     func albumStamps() async throws -> [String: AlbumStamp] {
         lock.withLock {
-            albums.mapValues {
-                AlbumStamp(songCount: $0.songCount, changed: $0.changed, duration: $0.duration, playCount: $0.playCount, played: $0.played)
+            albums.mapValues { album in
+                AlbumStamp(
+                    songCount: album.songCount, changed: album.changed, duration: album.duration, playCount: album.playCount, played: album.played,
+                    songsRead: songsRead[album.id], songsStored: songs.values.filter { $0.albumId == album.id }.count
+                )
             }
         }
     }
     func putArtists(_ artists: [Artist]) async throws { lock.withLock { for a in artists { self.artists[a.id] = a } } }
-    func putAlbums(_ albums: [Album]) async throws {
+    func putAlbums(_ albums: [Album], unread: Set<String>) async throws {
         lock.withLock {
+            for id in unread { songsRead[id] = AlbumStamp.unread }
             for a in albums {
                 var copy = a
                 copy.song = nil
@@ -771,10 +830,20 @@ final class MemoryStore: LibraryStore, @unchecked Sendable {
             for (albumId, list) in songsByAlbum {
                 songs = songs.filter { $0.value.albumId != albumId }
                 for s in list { songs[s.id] = s }
+                songsRead[albumId] = list.count
             }
         }
     }
-    func replacePlaylists(_ playlists: [Playlist]) async throws { lock.withLock { self.playlists = playlists } }
+    func replacePlaylists(_ playlists: [Playlist]) async throws {
+        lock.withLock {
+            let before = Dictionary(self.playlists.map { ($0.id, $0.entry) }, uniquingKeysWith: { a, _ in a })
+            self.playlists = playlists.map { playlist in
+                var kept = playlist
+                kept.entry = playlist.entry ?? before[playlist.id] ?? nil
+                return kept
+            }
+        }
+    }
     func replaceGenres(_ genres: [Genre]) async throws { lock.withLock { self.genres = genres } }
     func deleteAlbumsNotIn(_ keep: Set<String>) async throws -> Int {
         lock.withLock {
@@ -817,6 +886,13 @@ private final class FakeServer: @unchecked Sendable {
     /** Album id → (play count, last played), as the server counts them. */
     private var playsValue: [String: (Int, String)] = [:]
     private var requests: [String] = []
+    private var brokenValue: Set<String> = []
+
+    /** Albums and playlists the server fails to send. */
+    var broken: Set<String> {
+        get { lock.withLock { brokenValue } }
+        set { lock.withLock { brokenValue = newValue } }
+    }
 
     var plays: [String: (Int, String)] {
         get { lock.withLock { playsValue } }
@@ -831,7 +907,9 @@ private final class FakeServer: @unchecked Sendable {
         func query(_ name: String) -> String? { components.queryItems?.first(where: { $0.name == name })?.value }
         let head = #"{"subsonic-response":{"status":"ok","version":"1.16.1""#
         let plays = self.plays
-        switch components.path.split(separator: "/").last.map(String.init) {
+        let call = components.path.split(separator: "/").last.map(String.init)
+        if call == "getAlbum" || call == "getPlaylist", broken.contains(query("id") ?? "") { return (502, "") }
+        switch call {
         case "ping": return (200, head + "}}")
         case "getArtists": return (200, head + #","artists":{"index":[{"name":"A","artist":[{"id":"ar1","name":"A"}]}]}}}"#)
         case "getAlbumList2":
@@ -896,6 +974,73 @@ final class LibrarySyncTests: XCTestCase {
         XCTAssertTrue(check.upToDate)
         XCTAssertTrue(server.albumRequests.isEmpty)
         XCTAssertEqual(store.state.lastFullSync, 1000)
+    }
+
+    func testWhatDidntArriveIsReadAgain() async throws {
+        let store = MemoryStore()
+        server.broken = ["al2", "p1"]
+        let first = try await sync(store).run(mode: .full)
+        XCTAssertEqual(first.errors.count, 2)
+        XCTAssertEqual(Set(store.songs.keys), ["s1", "s2"])
+        // The server is fine again and nothing changed on it: the missing album is read now.
+        server.broken = []
+        let probe = try await sync(store).quickCheck()
+        XCTAssertTrue(probe.changed)
+        server.clearRequests()
+        let second = try await sync(store).run(mode: .check)
+        XCTAssertEqual(server.albumRequests, ["al2"])
+        XCTAssertTrue(second.errors.isEmpty && !second.upToDate)
+        XCTAssertEqual(Set(store.songs.keys), ["s1", "s2", "s3"])
+        XCTAssertEqual(store.playlists.first?.entry?.map { $0.id }, ["s1"])
+        // A playlist that can't be read once keeps its songs.
+        server.broken = ["p1"]
+        let third = try await sync(store).run(mode: .check)
+        XCTAssertEqual(third.errors.count, 1)
+        XCTAssertFalse(third.upToDate)
+        XCTAssertEqual(store.playlists.first?.entry?.map { $0.id }, ["s1"])
+        server.broken = []
+        server.clearRequests()
+        let fourth = try await sync(store).run(mode: .check)
+        XCTAssertTrue(fourth.upToDate)
+        XCTAssertTrue(server.albumRequests.isEmpty)
+    }
+
+    func testTheSameOverTheRealDatabase() async throws {
+        let path = NSTemporaryDirectory() + "kultr-test-\(UUID().uuidString).sqlite"
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        let db = try LibraryDatabase(path: path)
+        let sync = LibrarySync(client: client(), store: DatabaseLibraryStore(db), clock: { 1000 })
+        _ = try await sync.run(mode: .full)
+        XCTAssertEqual(db.playlist("p1")?.entryIds, ["s1"])
+        server.broken = ["al1", "p1"]
+        server.plays = ["al1": (1, "2026-09-24T10:00:00Z")]
+        let broken = try await sync.run(mode: .check)
+        XCTAssertEqual(broken.errors.count, 2)
+        XCTAssertEqual(db.counts().songs, 3)
+        XCTAssertEqual(db.playlist("p1")?.entryIds, ["s1"])
+        XCTAssertEqual(db.albumStamps()["al1"]?.songsRead, AlbumStamp.unread)
+        server.broken = []
+        server.clearRequests()
+        let again = try await sync.run(mode: .check)
+        XCTAssertEqual(server.albumRequests, ["al1"])
+        XCTAssertTrue(again.errors.isEmpty)
+        XCTAssertEqual(db.song("s1")?.playCount, 1)
+        server.clearRequests()
+        let settled = try await sync.run(mode: .check)
+        XCTAssertTrue(settled.upToDate)
+        XCTAssertTrue(server.albumRequests.isEmpty)
+    }
+
+    func testWhichAlbumsAreIncomplete() {
+        let album = Album(id: "a", name: "A", songCount: 10)
+        func stamp(_ read: Int?, _ stored: Int) -> AlbumStamp {
+            AlbumStamp(songCount: 10, changed: nil, duration: nil, songsRead: read, songsStored: stored)
+        }
+        XCTAssertTrue(stamp(AlbumStamp.unread, 0).isIncomplete(album))
+        XCTAssertTrue(stamp(nil, 6).isIncomplete(album), "from before Kultr kept count, with songs missing")
+        XCTAssertFalse(stamp(nil, 10).isIncomplete(album))
+        XCTAssertFalse(stamp(10, 10).isIncomplete(album))
+        XCTAssertFalse(stamp(9, 9).isIncomplete(album), "a server that counts differently")
     }
 
     func testCheckRereadsAlbumsPlayedSinceWithoutCallingThemChanged() async throws {

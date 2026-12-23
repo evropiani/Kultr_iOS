@@ -175,7 +175,10 @@ final class OfflineManager {
         let now = Format.nowMs()
         let rows = pending.enumerated().map { i, song in
             // Keep the order they were asked for: albums download track by track.
-            DownloadRow(songId: song.id, state: DownloadState.queued, path: nil, size: 0, contentType: nil, requestedAt: now + Int64(i), savedAt: nil, error: nil)
+            DownloadRow(
+                songId: song.id, state: DownloadState.queued, path: nil, size: 0, contentType: nil, requestedAt: now + Int64(i), savedAt: nil, error: nil,
+                title: song.title, artist: song.artist, album: song.album, duration: song.duration
+            )
         }
         await Task.detached(priority: .userInitiated) {
             for chunk in rows.chunked(SQL_CHUNK) { try? db.upsertDownloads(chunk) }
@@ -340,6 +343,10 @@ final class OfflineManager {
             saved.contentType = song.contentType
             saved.savedAt = Format.nowMs()
             saved.error = nil
+            saved.title = song.title
+            saved.artist = song.artist
+            saved.album = song.album
+            saved.duration = song.duration
             try db.upsertDownloads([saved])
             paths[song.id] = name
             downloadedIds.insert(song.id)
@@ -406,6 +413,40 @@ final class OfflineManager {
         graph.library.db?.downloadUsage() ?? DownloadUsage(count: 0, bytes: 0)
     }
 
+    // -------------------------------------------------- no longer on the server --
+
+    /**
+     * The downloads that are no longer on the server. They count in [usage],
+     * but have no song in the library to show them under. None while the
+     * library hasn't been read once: every download would look gone.
+     */
+    func strays() async -> [StrayDownload] {
+        guard !graph.isLocal, let db = graph.library.db, let directory else { return [] }
+        return await Task.detached(priority: .userInitiated) {
+            let rows = db.strayDownloads()
+            if rows.isEmpty { return [] }
+            let songs = rows.map { song(of: $0.title == nil ? named($0, in: directory, db) : $0) }
+            let newer = newerCopies(of: songs, in: db.allSongs())
+            return zip(rows, songs).map { row, song in StrayDownload(song: song, size: row.size, newer: newer[song.id]) }
+        }.value
+    }
+
+    /** Asked about since Kultr was opened. */
+    @ObservationIgnored private var asked: Set<String> = []
+
+    /**
+     * Asks the server about [songIds], in case only the library is behind.
+     * The ones it does have go back into the library.
+     */
+    func askForStrays(_ songIds: [String]) async {
+        guard let db = graph.library.db, let client = graph.auth.client else { return }
+        let ids = Array(songIds.filter { !asked.contains($0) }.prefix(100))
+        if ids.isEmpty { return }
+        asked.formUnion(ids)
+        let found = await client.findAgain(ids)
+        if !found.isEmpty { try? db.upsertSongs(found) }
+    }
+
     @discardableResult
     func remove(_ songIds: [String]) async -> Int {
         guard let db = graph.library.db, let directory else { return 0 }
@@ -442,4 +483,30 @@ func playableFormat(_ preferred: String) -> String {
     case "aac": return "aac"
     default: return "mp3"
     }
+}
+
+/** A download as a song that can be played, with what was written down about it. */
+private func song(of row: DownloadRow) -> Song {
+    var song = Song(id: row.songId, title: row.title ?? "Unknown song")
+    song.artist = row.artist
+    song.album = row.album
+    song.duration = row.duration
+    song.size = row.size
+    song.contentType = row.contentType
+    let suffix = row.path.map { ($0 as NSString).pathExtension } ?? ""
+    song.suffix = suffix.isEmpty ? nil : suffix
+    return song
+}
+
+/** A download from before Kultr kept the names: what its own tags say. */
+private func named(_ row: DownloadRow, in directory: URL, _ db: LibraryDatabase) -> DownloadRow {
+    guard let path = row.path, let source = FileSource(url: directory.appendingPathComponent(path)) else { return row }
+    let tags = AudioTagReader.read(source, fileExtension: (path as NSString).pathExtension)
+    var named = row
+    named.title = tags.title
+    named.artist = tags.artist ?? tags.albumArtist
+    named.album = tags.album
+    named.duration = tags.durationMs.map { Int(($0 + 500) / 1000) }
+    if named.title != nil { try? db.setNames(named) }
+    return named
 }

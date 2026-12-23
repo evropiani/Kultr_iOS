@@ -480,7 +480,7 @@ struct PlaylistScreen: View {
                             return [
                                 MenuAction(label: "Remove from this playlist", icon: "minus.circle") {
                                     Task {
-                                        if let error = await graph.library.removeFromPlaylist(id, [index]) { graph.messages.error(error) }
+                                        if let error = await graph.library.removeFromPlaylist(id, shown: songs, index: index) { graph.messages.error(error) }
                                     }
                                 },
                             ]

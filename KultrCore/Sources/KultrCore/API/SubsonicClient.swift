@@ -6,6 +6,9 @@ let API_VERSION = "1.16.1"
 let CLIENT_NAME = "Kultr"
 
 struct SubsonicError: LocalizedError, Equatable {
+    /** What was asked for isn't on the server (any more). */
+    static let notFound = 70
+
     let code: Int
     let message: String
 

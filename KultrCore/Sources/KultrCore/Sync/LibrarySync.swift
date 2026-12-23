@@ -92,6 +92,20 @@ struct AlbumStamp: Hashable {
     let duration: Int?
     var playCount: Int64? = nil
     var played: String? = nil
+    /**
+     * How many songs were stored when its track list was last read, [unread]
+     * while it still has to be, nil when Kultr didn't keep count yet.
+     */
+    var songsRead: Int? = nil
+    /** How many of its songs are stored. */
+    var songsStored = 0
+
+    static let unread = -1
+
+    /** Its songs never (all) arrived the last time. */
+    func isIncomplete(_ album: Album) -> Bool {
+        songsStored != songsRead ?? album.songCount ?? songsStored
+    }
 
     /** The album itself (its tracks, their tags) is different from [album]. */
     func contentDiffers(_ album: Album) -> Bool {
@@ -114,13 +128,18 @@ struct AlbumStamp: Hashable {
 protocol LibraryStore: AnyObject {
     func albumStamps() async throws -> [String: AlbumStamp]
     func putArtists(_ artists: [Artist]) async throws
-    func putAlbums(_ albums: [Album]) async throws
+
+    /** Albums in [unread] are marked as such until [replaceAlbumSongs] brings their songs. */
+    func putAlbums(_ albums: [Album], unread: Set<String>) async throws
 
     /**
      * Store the full track list of each album, removing tracks that belong to
-     * one of these albums but are no longer on it.
+     * one of these albums but are no longer on it, and keep count of them
+     * ([AlbumStamp.songsRead]).
      */
     func replaceAlbumSongs(_ songsByAlbum: [String: [Song]]) async throws
+
+    /** A playlist without `entry` (nil) keeps the songs stored for it. */
     func replacePlaylists(_ playlists: [Playlist]) async throws
     func replaceGenres(_ genres: [Genre]) async throws
     func deleteAlbumsNotIn(_ keep: Set<String>) async throws -> Int
@@ -131,6 +150,10 @@ protocol LibraryStore: AnyObject {
     func counts() async throws -> LibraryCounts
     func syncState() async throws -> SyncState
     func setSyncState(_ state: SyncState) async throws
+}
+
+extension LibraryStore {
+    func putAlbums(_ albums: [Album]) async throws { try await putAlbums(albums, unread: []) }
 }
 
 /** Shared bookkeeping for the parallel track readers. */
@@ -189,9 +212,12 @@ private final class SongBuffer: @unchecked Sendable {
  *
  * [SyncMode.full] re-reads every album's track list: slow but exhaustive.
  * [SyncMode.check] re-reads the album index (cheap) and only pulls tracks for
- * albums that are new or whose `changed`/`songCount`/`duration` moved.
+ * albums that are new, whose `changed`/`songCount`/`duration` moved, or whose
+ * tracks didn't arrive the last time.
  */
 final class LibrarySync {
+    static let someMissing = "Not everything could be read. The next sync tries the rest again."
+
     private static let albumPage = 500
     private static let wArtists = 0.05
     private static let wAlbums = 0.15
@@ -250,19 +276,21 @@ final class LibrarySync {
                 if offset > 400_000 { break }
             }
             let previous = try await store.albumStamps()
-            try await store.putAlbums(albums)
-            base += Self.wAlbums
-
-            // -------------------------------------------------------- songs --
             let stale = albums.filter { album in
                 if mode == .full { return true }
                 guard let before = previous[album.id] else { return true }
-                return before.contentDiffers(album) || before.playsDiffer(album)
+                return before.contentDiffers(album) || before.playsDiffer(album) || before.isIncomplete(album)
             }
+            // Marked as unread until its songs are in, so that an album whose
+            // songs don't arrive this time is read again by the next sync.
+            try await store.putAlbums(albums, unread: Set(stale.map { $0.id }))
+            base += Self.wAlbums
+
+            // -------------------------------------------------------- songs --
             let albumsAdded = albums.filter { previous[$0.id] == nil }.count
             // Played-only changes are not news about the library itself.
             let albumsPlayed = mode == .full ? 0 : stale.filter { album in
-                previous[album.id].map { !$0.contentDiffers(album) } == true
+                previous[album.id].map { !$0.contentDiffers(album) && !$0.isIncomplete(album) } == true
             }.count
             let albumsUpdated = max(0, stale.count - albumsAdded - albumsPlayed)
 
@@ -295,8 +323,10 @@ final class LibrarySync {
                             if i >= stale.count { break }
                             let album = stale[i]
                             do {
-                                let detail = try await client.getAlbum(album.id)
-                                if shared.add(album.id, detail?.song ?? []) {
+                                guard let detail = try await client.getAlbum(album.id) else {
+                                    throw NetworkError(message: "The server sent no answer for it.")
+                                }
+                                if shared.add(album.id, detail.song ?? []) {
                                     let batch = shared.take()
                                     if !batch.isEmpty { try await store.replaceAlbumSongs(batch) }
                                 }
@@ -319,13 +349,21 @@ final class LibrarySync {
 
             // ---------------------------------------------------- playlists --
             emit(.playlists, "Reading playlists…", 0, 1, Self.wPlaylists)
-            var playlists = try await client.getPlaylists()
+            // One that can't be read right now comes without songs, and keeps those stored for it.
+            var playlists = try await client.getPlaylists().map { playlist in
+                var bare = playlist
+                bare.entry = nil
+                return bare
+            }
             if includePlaylistContents && !playlists.isEmpty {
                 var detailed = playlists
                 for (i, playlist) in playlists.enumerated() {
                     try Task.checkCancellation()
                     do {
-                        if let full = try await client.getPlaylist(playlist.id) { detailed[i] = full }
+                        if var full = try await client.getPlaylist(playlist.id) {
+                            full.entry = full.entry ?? []
+                            detailed[i] = full
+                        }
                     } catch is CancellationError {
                         throw CancellationError()
                     } catch {
@@ -361,7 +399,7 @@ final class LibrarySync {
             state.serverType = info.type
             state.newestAlbumCreated = newest
             try await store.setSyncState(state)
-            onProgress(SyncProgress(phase: .done, message: "Library up to date", current: 1, total: 1, percent: 1))
+            onProgress(SyncProgress(phase: .done, message: errors.isEmpty ? "Library up to date" : Self.someMissing, current: 1, total: 1, percent: 1))
             return SyncSummary(
                 mode: mode,
                 startedAt: startedAt,
@@ -371,7 +409,7 @@ final class LibrarySync {
                 albumsUpdated: albumsUpdated,
                 albumsRemoved: albumsRemoved,
                 songsRemoved: songsRemoved,
-                upToDate: mode == .check && albumsAdded == 0 && albumsUpdated == 0 && albumsRemoved == 0,
+                upToDate: mode == .check && albumsAdded == 0 && albumsUpdated == 0 && albumsRemoved == 0 && errors.isEmpty,
                 errors: errors,
                 albumsPlayed: albumsPlayed
             )
@@ -401,6 +439,9 @@ final class LibrarySync {
         }
         if newest != nil && state.newestAlbumCreated == nil {
             return QuickCheck(changed: true, reason: "The library on this phone has never been synced.")
+        }
+        if try await store.albumStamps().values.contains(where: { $0.songsRead == AlbumStamp.unread }) {
+            return QuickCheck(changed: true, reason: Self.someMissing)
         }
         do {
             let scan = try await client.getScanStatus()

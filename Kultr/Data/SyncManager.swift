@@ -91,7 +91,9 @@ final class SyncManager {
                 work.cancel()
             }
             self.summary = summary
-            if !quiet {
+            if !quiet, !local, !summary.errors.isEmpty {
+                graph.messages.show(LibrarySync.someMissing, .warning, long: true)
+            } else if !quiet {
                 if summary.upToDate {
                     graph.messages.success("Everything is up to date.")
                 } else if summary.mode == .full && local {

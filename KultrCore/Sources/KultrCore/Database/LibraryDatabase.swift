@@ -51,6 +51,11 @@ struct DownloadRow: Hashable {
     var requestedAt: Int64
     var savedAt: Int64?
     var error: String?
+    /** What the song was called, in case the library loses it. */
+    var title: String?
+    var artist: String?
+    var album: String?
+    var duration: Int?
 }
 
 struct ArtistPlays: Hashable, Sendable {
@@ -72,8 +77,10 @@ final class LibraryDatabase: @unchecked Sendable {
     /**
      * 2: albums remember when they were last played, to notice plays from
      * other devices, and songs are indexed by when they were last played.
+     * 3: albums know how many of their songs were read, to notice the ones
+     * that never arrived, and downloads know what their songs were called.
      */
-    private static let schemaVersion = 2
+    private static let schemaVersion = 3
 
     private let db: SQLiteConnection
 
@@ -103,14 +110,28 @@ final class LibraryDatabase: @unchecked Sendable {
         let version = try db.scalarInt("PRAGMA user_version")
         if version == Self.schemaVersion { return }
         // History, analysis and downloads are kept across versions...
-        if version == 1 {
-            try db.executeScript(
-                """
-                ALTER TABLE albums ADD COLUMN played TEXT;
-                CREATE INDEX IF NOT EXISTS idx_songs_played ON songs(played);
-                PRAGMA user_version = 2;
-                """
-            )
+        if version == 1 || version == 2 {
+            try db.transaction {
+                if version == 1 {
+                    try db.executeScript(
+                        """
+                        ALTER TABLE albums ADD COLUMN played TEXT;
+                        CREATE INDEX IF NOT EXISTS idx_songs_played ON songs(played);
+                        """
+                    )
+                }
+                try db.executeScript(
+                    """
+                    ALTER TABLE albums ADD COLUMN songsRead INTEGER;
+                    ALTER TABLE downloads ADD COLUMN title TEXT;
+                    ALTER TABLE downloads ADD COLUMN artist TEXT;
+                    ALTER TABLE downloads ADD COLUMN album TEXT;
+                    ALTER TABLE downloads ADD COLUMN duration INTEGER;
+                    \(Self.nameDownloads);
+                    PRAGMA user_version = \(Self.schemaVersion);
+                    """
+                )
+            }
             return
         }
         // ...and for anything unforeseen, the mirror can be rebuilt from the server.
@@ -136,7 +157,8 @@ final class LibraryDatabase: @unchecked Sendable {
             CREATE TABLE albums (
                 id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, sortName TEXT NOT NULL, artist TEXT, artistId TEXT,
                 coverArt TEXT, songCount INTEGER, duration INTEGER, playCount INTEGER, created TEXT, changed TEXT,
-                starred TEXT, year INTEGER, genre TEXT, userRating INTEGER, isCompilation INTEGER, played TEXT
+                starred TEXT, year INTEGER, genre TEXT, userRating INTEGER, isCompilation INTEGER, played TEXT,
+                songsRead INTEGER
             );
             CREATE INDEX idx_albums_artistId ON albums(artistId);
             CREATE INDEX idx_albums_starred ON albums(starred);
@@ -171,7 +193,8 @@ final class LibraryDatabase: @unchecked Sendable {
             CREATE INDEX idx_history_playedAt ON history(playedAt);
             CREATE TABLE downloads (
                 songId TEXT PRIMARY KEY NOT NULL, state TEXT NOT NULL, path TEXT, size INTEGER NOT NULL,
-                contentType TEXT, requestedAt INTEGER NOT NULL, savedAt INTEGER, error TEXT
+                contentType TEXT, requestedAt INTEGER NOT NULL, savedAt INTEGER, error TEXT,
+                title TEXT, artist TEXT, album TEXT, duration INTEGER
             );
             CREATE INDEX idx_downloads_state ON downloads(state);
             CREATE TABLE meta (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
@@ -233,9 +256,15 @@ final class LibraryDatabase: @unchecked Sendable {
         )
     }
 
-    private static let albumInsert =
-        "INSERT OR REPLACE INTO albums (id, name, sortName, artist, artistId, coverArt, songCount, duration, playCount, created, " +
-        "changed, starred, year, genre, userRating, isCompilation, played) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+    /** An album that is there already keeps its `songsRead`. */
+    private static let albumInsert: String = {
+        let columns = [
+            "name", "sortName", "artist", "artistId", "coverArt", "songCount", "duration", "playCount", "created",
+            "changed", "starred", "year", "genre", "userRating", "isCompilation", "played",
+        ]
+        return "INSERT INTO albums (id, \(columns.joined(separator: ", "))) VALUES (?\(String(repeating: ",?", count: columns.count))) " +
+            "ON CONFLICT(id) DO UPDATE SET " + columns.map { "\($0) = excluded.\($0)" }.joined(separator: ", ")
+    }()
 
     private static func albumArgs(_ a: Album) -> [SQLiteBindable] {
         [
@@ -371,7 +400,11 @@ final class LibraryDatabase: @unchecked Sendable {
             contentType: r.string(4),
             requestedAt: r.int64(5) ?? 0,
             savedAt: r.int64(6),
-            error: r.string(7)
+            error: r.string(7),
+            title: r.string(8),
+            artist: r.string(9),
+            album: r.string(10),
+            duration: r.int(11)
         )
     }
 
@@ -405,8 +438,15 @@ final class LibraryDatabase: @unchecked Sendable {
         changed([.library])
     }
 
-    func upsertAlbums(_ albums: [Album]) throws {
-        try db.executeMany(Self.albumInsert, albums.map(Self.albumArgs))
+    /** Those in [unread] are marked as such until [replaceAlbumSongs] brings their songs. */
+    func upsertAlbums(_ albums: [Album], unread: Set<String> = []) throws {
+        try db.transaction {
+            try db.executeMany(Self.albumInsert, albums.map(Self.albumArgs))
+            try db.executeMany(
+                "UPDATE albums SET songsRead = ? WHERE id = ?",
+                albums.filter { unread.contains($0.id) }.map { [AlbumStamp.unread, $0.id] as [SQLiteBindable] }
+            )
+        }
         changed([.library])
     }
 
@@ -415,14 +455,15 @@ final class LibraryDatabase: @unchecked Sendable {
         changed([.library])
     }
 
-    /** Replace every playlist; entry ids come from each playlist's `entry`. */
+    /** Replace every playlist; entry ids come from each playlist's `entry`. One without it keeps the songs stored for it. */
     func replacePlaylists(_ playlists: [Playlist]) throws {
         try db.transaction {
+            let stored = Dictionary(self.playlists().map { ($0.playlist.id, $0.entryIds) }, uniquingKeysWith: { a, _ in a })
             try db.execute("DELETE FROM playlists")
             try db.executeMany(
                 Self.playlistInsert,
                 playlists.enumerated().map { pair -> [SQLiteBindable] in
-                    let ids = (pair.element.entry ?? []).map { song in song.id }
+                    let ids = pair.element.entry?.map { song in song.id } ?? stored[pair.element.id] ?? []
                     return Self.playlistArgs(pair.element, position: pair.offset, entryIds: ids)
                 }
             )
@@ -456,16 +497,32 @@ final class LibraryDatabase: @unchecked Sendable {
             for (albumId, songs) in songsByAlbum {
                 let keep = Set(songs.map { $0.id })
                 let stale = read("SELECT id FROM songs WHERE albumId = ?", [albumId]) { $0.text(0) }.filter { !keep.contains($0) }
-                try deleteIn("DELETE FROM songs WHERE id", stale)
+                try dropSongs(stale)
             }
             try db.executeMany(Self.songInsert, songsByAlbum.values.flatMap { $0 }.map(Self.songArgs))
+            try db.executeMany(
+                "UPDATE albums SET songsRead = ? WHERE id = ?",
+                songsByAlbum.map { albumId, songs in [songs.filter { $0.albumId == albumId }.count, albumId] as [SQLiteBindable] }
+            )
         }
         changed([.library])
     }
 
     func deleteSongs(_ ids: [String]) throws {
-        try deleteIn("DELETE FROM songs WHERE id", ids)
+        try db.transaction { try dropSongs(ids) }
         changed([.library])
+    }
+
+    /** Writes what the library calls each downloaded song next to its download. */
+    private static let nameDownloads =
+        "UPDATE downloads SET " +
+        ["title", "artist", "album", "duration"].map { "\($0) = (SELECT \($0) FROM songs WHERE songs.id = downloads.songId)" }.joined(separator: ", ") +
+        " WHERE songId IN (SELECT id FROM songs)"
+
+    /** A download whose song goes keeps the name it had. */
+    private func dropSongs(_ ids: [String]) throws {
+        try deleteIn(Self.nameDownloads + " AND songId", ids)
+        try deleteIn("DELETE FROM songs WHERE id", ids)
     }
 
     func deleteAlbums(_ ids: [String]) throws {
@@ -487,8 +544,13 @@ final class LibraryDatabase: @unchecked Sendable {
 
     func albumStamps() -> [String: AlbumStamp] {
         var out: [String: AlbumStamp] = [:]
-        for row in read("SELECT id, songCount, changed, duration, playCount, played FROM albums", [], { r in
-            (r.text(0), AlbumStamp(songCount: r.int(1), changed: r.string(2), duration: r.int(3), playCount: r.int64(4), played: r.string(5)))
+        let sql = "SELECT id, songCount, changed, duration, playCount, played, songsRead, " +
+            "(SELECT COUNT(*) FROM songs WHERE songs.albumId = albums.id) FROM albums"
+        for row in read(sql, [], { r in
+            (r.text(0), AlbumStamp(
+                songCount: r.int(1), changed: r.string(2), duration: r.int(3), playCount: r.int64(4), played: r.string(5),
+                songsRead: r.int(6), songsStored: r.int(7) ?? 0
+            ))
         }) {
             out[row.0] = row.1
         }
@@ -529,6 +591,7 @@ final class LibraryDatabase: @unchecked Sendable {
 
     func clearLibrary() throws {
         try db.transaction {
+            try db.execute(Self.nameDownloads)
             try db.executeScript("DELETE FROM songs; DELETE FROM albums; DELETE FROM artists; DELETE FROM playlists; DELETE FROM genres;")
         }
         changed([.library])
@@ -816,12 +879,18 @@ final class LibraryDatabase: @unchecked Sendable {
     // --------------------------------------------------------------- downloads --
 
     private static let downloadInsert =
-        "INSERT OR REPLACE INTO downloads (songId, state, path, size, contentType, requestedAt, savedAt, error) VALUES (?,?,?,?,?,?,?,?)"
+        "INSERT OR REPLACE INTO downloads (songId, state, path, size, contentType, requestedAt, savedAt, error, title, artist, album, duration) " +
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)"
 
     func upsertDownloads(_ rows: [DownloadRow]) throws {
         try db.executeMany(
             Self.downloadInsert,
-            rows.map { [$0.songId, $0.state, $0.path, $0.size, $0.contentType, $0.requestedAt, $0.savedAt, $0.error] as [SQLiteBindable] }
+            rows.map { row in
+                [
+                    row.songId, row.state, row.path, row.size, row.contentType, row.requestedAt, row.savedAt, row.error,
+                    row.title, row.artist, row.album, row.duration,
+                ] as [SQLiteBindable]
+            }
         )
         changed([.downloads])
     }
@@ -861,6 +930,29 @@ final class LibraryDatabase: @unchecked Sendable {
         read("SELECT COUNT(*), COALESCE(SUM(size), 0) FROM downloads WHERE state = 'done'") { r in
             DownloadUsage(count: r.int(0) ?? 0, bytes: r.int64(1) ?? 0)
         }.first ?? DownloadUsage(count: 0, bytes: 0)
+    }
+
+    /**
+     * Downloads whose song the library no longer has. None while the library
+     * hasn't been read once: every download would look gone.
+     */
+    func strayDownloads() -> [DownloadRow] {
+        if syncState().lastFullSync == nil { return [] }
+        return read(
+            "SELECT * FROM downloads WHERE state = 'done' AND songId NOT IN (SELECT id FROM songs) " +
+                "ORDER BY artist COLLATE NOCASE, album COLLATE NOCASE, title COLLATE NOCASE",
+            [],
+            Self.download
+        )
+    }
+
+    /** What a download is called, for one from before Kultr kept the names. */
+    func setNames(_ row: DownloadRow) throws {
+        try db.execute(
+            "UPDATE downloads SET title = ?, artist = ?, album = ?, duration = ? WHERE songId = ?",
+            [row.title, row.artist, row.album, row.duration, row.songId]
+        )
+        changed([.downloads])
     }
 
     func deleteDownloads(_ ids: [String]) throws {
@@ -918,8 +1010,8 @@ final class DatabaseLibraryStore: LibraryStore {
         for chunk in artists.chunked(SQL_CHUNK) { try db.upsertArtists(chunk) }
     }
 
-    func putAlbums(_ albums: [Album]) async throws {
-        for chunk in albums.chunked(SQL_CHUNK) { try db.upsertAlbums(chunk) }
+    func putAlbums(_ albums: [Album], unread: Set<String>) async throws {
+        for chunk in albums.chunked(SQL_CHUNK) { try db.upsertAlbums(chunk, unread: unread) }
     }
 
     func replaceAlbumSongs(_ songsByAlbum: [String: [Song]]) async throws {

@@ -60,7 +60,8 @@ final class ListeningSync {
                     while let album = queue.next() {
                         try Task.checkCancellation()
                         do {
-                            let songs = try await client.getAlbum(album.id)?.song ?? []
+                            guard let detail = try await client.getAlbum(album.id) else { continue }
+                            let songs = detail.song ?? []
                             try await store.replaceAlbumSongs([album.id: songs])
                             try await store.putAlbums([album])
                             refreshed += songs.count
