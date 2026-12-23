@@ -1,0 +1,32 @@
+name: Probe
+options:
+  bundleIdPrefix: app.probe
+  deploymentTarget: { iOS: "26.0" }
+settings:
+  base:
+    GENERATE_INFOPLIST_FILE: YES
+    SWIFT_VERSION: "5.0"
+    CODE_SIGN_IDENTITY: "-"
+targets:
+  Control:
+    type: application
+    platform: iOS
+    sources: [Host]
+    info:
+      path: Host/Info.plist
+      properties:
+        UIBackgroundModes: [audio]
+        UILaunchScreen: {}
+    settings:
+      base: { PRODUCT_BUNDLE_IDENTIFIER: app.probe.control, GENERATE_INFOPLIST_FILE: NO }
+  ProbeTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Tests]
+    dependencies: [{ target: Control }]
+    settings:
+      base: { PRODUCT_BUNDLE_IDENTIFIER: app.probe.tests }
+schemes:
+  Probe:
+    build: { targets: { Control: all, ProbeTests: [test] } }
+    test: { targets: [ProbeTests] }

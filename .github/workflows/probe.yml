@@ -1,0 +1,95 @@
+name: Probe
+on:
+  push:
+    branches: [cc/project-thread-fyr83x]
+permissions:
+  contents: read
+concurrency:
+  group: probe
+  cancel-in-progress: true
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { mac: macos-15, ios: "26" }
+          - { mac: xcode-27, ios: "27" }
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
+        with: { xcode-version: latest-stable }
+      - run: |
+          xcodebuild -version
+          xcrun simctl list runtimes
+          brew install xcodegen
+      - name: Build Kultr
+        run: |
+          set -o pipefail
+          xcodebuild build -project Kultr.xcodeproj -scheme Kultr -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build -onlyUsePackageVersionsFromResolvedFile \
+            CODE_SIGNING_ALLOWED=NO > build.log 2>&1 || { grep -E "error:" build.log | head; exit 1; }
+      - name: Build the probe
+        run: |
+          cd probe && xcodegen generate
+          xcodebuild build-for-testing -project Probe.xcodeproj -scheme Probe -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath ../pbuild > ../pbuild.log 2>&1 || { grep -E "error" ../pbuild.log | head -20; exit 1; }
+      - name: Try the taps
+        env:
+          IOS: ${{ matrix.ios }}
+        run: |
+          mkdir -p shots
+          export SHOTS="$PWD/shots"
+          node .github/e2e/navidrome.mjs 4533 > /dev/null 2>&1 &
+          UDID=$(python3 .github/scripts/pick-simulator.py "$IOS")
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          APP=build/Build/Products/Debug-iphonesimulator/Kultr.app
+          # As a sideloading tool leaves it: another bundle id for the app and its widget.
+          cp -R "$APP" Renamed.app
+          plutil -replace CFBundleIdentifier -string app.kultr.ios.ABCDE12345 Renamed.app/Info.plist
+          plutil -replace CFBundleIdentifier -string app.kultr.ios.ABCDE12345.widget Renamed.app/PlugIns/KultrWidget.appex/Info.plist
+          export TEST_RUNNER_SHOTS="$SHOTS"
+          export TEST_RUNNER_TITLES='Aurora|Meridian|Fjord Lights|Slow Compass|Polar Day|Afterglow|Last Stop|Neon Rain|Window Seat|Terminal|Quiet Streets|Home by Four|Control Song'
+          tap() { # variant, bundle id
+            date "+%H:%M:%S start $1"
+            TEST_RUNNER_VARIANT="$IOS-$1" TEST_RUNNER_TARGET="$2" \
+              xcodebuild test-without-building -project probe/Probe.xcodeproj -scheme Probe -derivedDataPath pbuild \
+              -destination "id=$UDID" -resultBundlePath "r-$1.xcresult" > "t-$1.log" 2>&1 || grep -E "error|failed" "t-$1.log" | head -5
+            grep PROBE "t-$1.log" || tail -20 "t-$1.log"
+            xcrun simctl spawn "$UDID" log show --last 3m --style compact --predicate 'process == "SpringBoard" OR process == "mediaremoted"' 2>/dev/null \
+              | grep -iE "open application|openApplication|nowplaying.*(launch|open)|launchNow|Received request to open|$2" | tail -150 > "shots/$IOS-$1-log.txt" || true
+          }
+          kultr() { # variant, bundle id, app
+            xcrun simctl install "$UDID" "$3"
+            SIMCTL_CHILD_KULTR_DEMO_SERVER=http://127.0.0.1:4533 SIMCTL_CHILD_KULTR_SCREEN=mini xcrun simctl launch "$UDID" "$2"
+            READY="$(xcrun simctl get_app_container "$UDID" "$2" data)/Documents/kultr-ready-mini"
+            for i in $(seq 1 240); do [ -f "$READY" ] && break; sleep 1; done
+            cat "$READY" || echo "not ready"; echo
+            tap "$1" "$2"
+            xcrun simctl uninstall "$UDID" "$2"
+          }
+          TEST_RUNNER_POLICY=plain tap control app.probe.control
+          TEST_RUNNER_POLICY=long tap control-long app.probe.control
+          xcrun simctl terminate "$UDID" app.probe.control || true
+          kultr kultr app.kultr.ios "$APP"
+          kultr renamed app.kultr.ios.ABCDE12345 Renamed.app
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: "shots-${{ matrix.ios }}", path: shots/, if-no-files-found: ignore, retention-days: 1 }
+  pictures:
+    needs: probe
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: { contents: write, actions: read }
+    env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+    steps:
+      - run: |
+          mkdir shots
+          for v in 26 27; do gh run download "$GITHUB_RUN_ID" --name shots-$v --dir shots || true; done
+          cd shots && git init -q && git checkout -q -b ci-screenshots && git add .
+          git -c user.name="Kultr CI" -c user.email="ci@kultr.invalid" commit -qm "Screenshots for ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-screenshots
