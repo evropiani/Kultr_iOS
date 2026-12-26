@@ -526,6 +526,35 @@ final class SubsonicClient: @unchecked Sendable {
         try await call("deletePlaylist", [("id", id)])
     }
 
+    // ------------------------------------------------------------ shares --
+
+    /** Makes `ids` playable by address, without a login, until `expires` (ms). Nil from a server that doesn't say what it made. */
+    func createShare(_ ids: [String], description: String, expires: Int64) async throws -> Share? {
+        try await list("createShare", [("id", ids), ("description", description), ("expires", expires)], "shares", "share", of: Share.self).first
+    }
+
+    func deleteShare(_ id: String) async throws {
+        try await call("deleteShare", [("id", id)])
+    }
+
+    /** What Navidrome lists for a share: a playlist with the address of each song. */
+    func sharePlaylist(_ id: String) async throws -> String {
+        guard var components = base, let name = id.addingPercentEncoding(withAllowedCharacters: SubsonicClient.queryAllowed) else {
+            throw NetworkError(message: "“\(baseUrl)” is not a valid server address.")
+        }
+        var path = components.percentEncodedPath
+        while path.hasSuffix("/") { path.removeLast() }
+        components.percentEncodedPath = "\(path)/share/\(name)/m3u"
+        guard let url = components.url else { throw NetworkError(message: "“\(baseUrl)” is not a valid server address.") }
+        var request = URLRequest(url: url, timeoutInterval: 15)
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw NetworkError(message: "The server doesn't list what it shares.")
+        }
+        return String(decoding: data, as: UTF8.self)
+    }
+
     // ------------------------------------------------------- annotations --
 
     func star(id: String? = nil, albumId: String? = nil, artistId: String? = nil) async throws {

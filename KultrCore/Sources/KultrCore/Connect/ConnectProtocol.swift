@@ -2,7 +2,7 @@ import Foundation
 
 /**
  * What the devices tell each other. The full description, shared with Kultr
- * on the web and for Android, is docs/PLAY-ON-DEVICE.md in the Kultr
+ * on the web and for Android, is docs/KONNEKT.md in the Kultr
  * repository.
  */
 enum ConnectProtocol {
@@ -39,6 +39,9 @@ enum ConnectProtocol {
             let own = byId[ref.id]
             if ref.st != nil {
                 found.append(ref.song)
+            } else if Visiting.isVisiting(ref.id) {
+                // Somebody else's, playing on a device of one's own: only that one has it.
+                found.append(nil)
             } else if let own, sameLibrary || plain(own.title) == plain(ref.t) {
                 found.append(own)
             } else if sameLibrary {
@@ -80,6 +83,10 @@ struct SongRef: Codable, Equatable {
     var st: String?
     /** Added by Karousel. */
     var k: Bool?
+    /** On a visit: the song's address for the time of the visit, after the order's `b`. */
+    var u: String?
+    /** On a visit: this song belongs to the device that hears this, not to the one that says it. */
+    var v: Bool?
 
     init(_ song: Song, karousel: Bool = false) {
         id = song.id
@@ -104,6 +111,49 @@ struct SongRef: Codable, Equatable {
         self.st = st
     }
 
+    /**
+     * A song of this device, or one it got from the visit `visit`, as that
+     * visit's other device knows it. Its own cover and artist pages mean
+     * nothing there; the album does, for asking for its cover only once.
+     */
+    init(_ song: Song, onVisit visit: String, karousel: Bool = false) {
+        self.init(song, karousel: karousel)
+        c = nil
+        ri = nil
+        if let from = song.kultrVisit, from.visit == visit {
+            id = from.id
+            v = true
+        } else if Self.soundsLikeAlac(song) {
+            sf = "alac"
+        }
+    }
+
+    /** Apple Lossless hides in the same files as AAC, and few devices play it. Nobody makes AAC with a bitrate like that. */
+    private static func soundsLikeAlac(_ song: Song) -> Bool {
+        ["m4a", "mp4"].contains((song.suffix ?? "").lowercased()) && (song.bitRate ?? 0) > 500
+    }
+
+    var isFine: Bool {
+        guard let st = st?.lowercased() else { return true }
+        return st.hasPrefix("https://") || st.hasPrefix("http://")
+    }
+
+    /**
+     * What came along with an order on `visit`, as a song to be played from
+     * there. `base` is what the addresses in that order begin with, `cover`
+     * the song whose cover stands for the whole album.
+     */
+    func visitor(_ visit: String, base: String?, cover: String? = nil) -> Song {
+        let link = u.map { (base ?? "") + $0 }.flatMap { Visiting.isShared($0) ? $0 : nil }
+        var song = Song(
+            id: "\(Visiting.prefix)\(visit):\(id)", title: t, album: al, artist: a,
+            coverArt: st == nil ? "\(Visiting.cover)\(visit):\(cover ?? id)" : nil,
+            suffix: sf, duration: d.map { Int($0.rounded()) }, kultrStreamUrl: st
+        )
+        song.kultrVisit = Visiting(visit: visit, id: id, album: ai, link: link)
+        return song
+    }
+
     /** A song made from what travelled, for a library that doesn't have it (yet). */
     var song: Song {
         Song(
@@ -116,6 +166,47 @@ struct SongRef: Codable, Equatable {
     var stranger: Song {
         Song(id: id, title: t, album: al, artist: a, duration: d.map { Int($0.rounded()) }, kultrStreamUrl: st)
     }
+}
+
+/** Where a song comes from that belongs to the other device of a visit. */
+struct Visiting: Codable, Hashable {
+    var visit: String
+    /** Its id over there. */
+    var id: String
+    var album: String?
+    /** An address on its server that works without a login. */
+    var link: String?
+
+    /** Songs that belong to the other device of a visit have ids of their own here, so none is taken for one of this library. */
+    static let prefix = "konnekt:"
+    /** And so do their covers: `konnekt-cover:<visit>:<song>`. */
+    static let cover = "konnekt-cover:"
+
+    static func isVisiting(_ id: String) -> Bool { id.hasPrefix(prefix) }
+
+    /** The visit and the song a cover's id stands for, or nil when it isn't a visitor's. */
+    static func cover(of id: String?) -> (visit: String, song: String)? {
+        guard let id, id.hasPrefix(cover) else { return nil }
+        let parts = id.dropFirst(cover.count).split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+        return parts.count == 2 ? (String(parts[0]), String(parts[1])) : nil
+    }
+
+    /** The only addresses taken from somebody else: songs in a share link of Navidrome. */
+    static func isShared(_ link: String) -> Bool {
+        link.range(of: #"^https?://[^/?#\s]+(?:/[^?#\s]*)?/share/s/[\w-]+\.[\w-]+\.[\w-]+$"#, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    /** The id by which the other device of `visit` (nil: a device of one's own) knows `song`. */
+    static func wireId(_ song: Song, _ visit: String?) -> String {
+        guard let visit, let from = song.kultrVisit, from.visit == visit else { return song.id }
+        return from.id
+    }
+}
+
+/** Songs ready to travel; `base` is what the addresses in them begin with, on a visit. */
+struct Packed {
+    var refs: [SongRef]
+    var base: String?
 }
 
 /**
@@ -176,6 +267,14 @@ struct ConnectMessage: Codable, Equatable {
     var why: String?
     var box: String?
 
+    // on a visit: orders with songs; pic; rtc
+    /** What the addresses in `songs` begin with. */
+    var b: String?
+    /** A small JPEG as base64url. */
+    var d: String?
+    /** What WebRTC wants the other end to know: an offer here, or the answer to it in `a`. `c` says which attempt it is. */
+    var o: String?
+
     // ask, check, allow, deny
     /** Which question to be let in it is about. Absent from Kultr up to 2.4, which can't be let in any more. */
     var q: String?
@@ -192,13 +291,13 @@ struct ConnectMessage: Codable, Equatable {
         case repeats = "repeat"
         case src, song, from, songs, on, to, c
         case order = "do"
-        case dest, at, play, ok, missing, why, box, q, r, t, a
+        case dest, at, play, ok, missing, why, box, b, d, o, q, r, t, a
     }
 
     /** Only linked devices can make a message, but a newer Kultr may say things this one doesn't know. */
     var isComplete: Bool {
         guard !s.isEmpty else { return false }
-        let songsFit = (songs?.count ?? Int.max) <= ConnectProtocol.window
+        let songsFit = songs.map { $0.count <= ConnectProtocol.window && $0.allSatisfy(\.isFine) } ?? false
         switch k {
         case "hello": return id != nil && name != nil && os != nil && pub != nil
         case "ask":
@@ -206,7 +305,7 @@ struct ConnectMessage: Codable, Equatable {
             guard q != nil else { return pub != nil }
             return Self.isKey(q, 43) && (pub == nil || (Self.isKey(r, 22) && t != nil))
         case "check": return to != nil && Self.isKey(q, 43) && Self.isKey(a, 43) && t != nil
-        case "state": return p != nil && repeats != nil && src != nil && i != nil && total != nil && pos != nil && dur != nil
+        case "state": return p != nil && repeats != nil && src != nil && i != nil && total != nil && pos != nil && dur != nil && song?.isFine != false
         case "queue": return from != nil && total != nil && i != nil && songsFit
         case "watch": return on != nil
         case "done": return to != nil && c != nil && ok != nil
@@ -214,6 +313,11 @@ struct ConnectMessage: Codable, Equatable {
         case "allow": return to != nil && q != nil && pub != nil && box != nil
         case "removed": return to != nil
         case "deny": return to != nil && q != nil
+        case "bye", "nap": return true
+        case "art", "pic": return id != nil
+        case "rtc": return to != nil && c != nil && (o != nil || a != nil)
+        case "knock": return id != nil && name != nil && os != nil && Self.isKey(pub, 87)
+        case "welcome": return to != nil && id != nil && name != nil && os != nil && Self.isKey(pub, 87)
         case "cmd":
             guard to != nil, c != nil, let order else { return false }
             switch order {
@@ -237,7 +341,7 @@ struct ConnectMessage: Codable, Equatable {
 
     // ---------------------------------------------------------- orders --
 
-    /** An order without anything more to say: play, pause, next, previous, mix, shuffle, repeat, clear. */
+    /** An order without anything more to say: play, pause, next, previous, mix, shuffle, repeat, clear; and give, on a visit. */
     static func order(_ what: String) -> ConnectMessage {
         var message = ConnectMessage("cmd")
         message.order = what
@@ -277,24 +381,26 @@ struct ConnectMessage: Codable, Equatable {
         return message
     }
 
-    static func add(_ songs: [SongRef], next: Bool) -> ConnectMessage {
+    static func add(_ songs: Packed, next: Bool) -> ConnectMessage {
         var message = order("add")
-        message.songs = songs
+        message.songs = songs.refs
+        message.b = songs.base
         message.at = next ? "next" : "end"
         return message
     }
 
     /** Play these as if picked on that device. */
-    static func start(_ songs: [SongRef], index: Int, source: String) -> ConnectMessage {
+    static func start(_ songs: Packed, index: Int, source: String) -> ConnectMessage {
         var message = order("start")
-        message.songs = songs
+        message.songs = songs.refs
+        message.b = songs.base
         message.i = index
         message.src = source
         return message
     }
 
     /** Take over a queue as it is, order, place and all. */
-    static func load(_ songs: [SongRef], index: Int, positionMs: Int64, play: Bool, source: String, repeats: String) -> ConnectMessage {
+    static func load(_ songs: Packed, index: Int, positionMs: Int64, play: Bool, source: String, repeats: String) -> ConnectMessage {
         var message = start(songs, index: index, source: source)
         message.order = "load"
         message.pos = Double(positionMs)

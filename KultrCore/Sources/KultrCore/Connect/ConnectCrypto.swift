@@ -2,10 +2,24 @@ import CommonCrypto
 import CryptoKit
 import Foundation
 
+/** What a code is for: linking a device of one's own, or sharing music with somebody else's for a while. */
+enum CodeKind: CaseIterable {
+    case link, visit
+
+    var letters: Int { self == .link ? 12 : 8 }
+    fileprivate var salt: String { self == .link ? "kultr/code/1" : "kultr/visit-code/1" }
+}
+
+/** A code that was typed in or scanned. Its length says what it is for. */
+struct TypedCode: Equatable {
+    let kind: CodeKind
+    let code: String
+}
+
 /**
- * The locks behind Play on device. Everything the devices tell each other is
+ * The locks behind Konnekt. Everything the devices tell each other is
  * encrypted here before the messenger gets it, with keys it never sees. The
- * same in Kultr on the web and for Android: docs/PLAY-ON-DEVICE.md in the
+ * same in Kultr on the web and for Android: docs/KONNEKT.md in the
  * Kultr repository has the details, ConnectTests the values all of them have
  * to arrive at.
  */
@@ -55,6 +69,19 @@ enum ConnectCrypto {
     }
 
     // ------------------------------------------------- letting one in --
+
+    /**
+     * The secret of a visit: what two devices share once one has typed the
+     * code the other shows. Both put in a key of their own (`guest` knocked,
+     * `host` shows the code), so knowing the code later on doesn't open what
+     * they say. Throws when `theirs` is no key.
+     */
+    static func visitSecret(_ mine: P256.KeyAgreement.PrivateKey, theirs: String, guest: String, host: String, door: Data) throws -> Data {
+        guard let raw = bytes(base64url: theirs), let guest = bytes(base64url: guest), let host = bytes(base64url: host) else { throw ConnectError.notAKey }
+        let secret = try mine.sharedSecretFromKeyAgreement(with: P256.KeyAgreement.PublicKey(x963Representation: raw))
+        let key = secret.hkdfDerivedSymmetricKey(using: SHA256.self, salt: guest + host + door, sharedInfo: Data("kultr/visit/1".utf8), outputByteCount: 32)
+        return key.withUnsafeBytes { Data($0) }
+    }
 
     /** The key two devices share: `asker` and `giver` are their public halves, in that order on both sides. */
     private static func sharedKey(_ mine: P256.KeyAgreement.PrivateKey, _ theirs: Data, asker: Data, giver: Data) throws -> SymmetricKey {
@@ -122,11 +149,10 @@ enum ConnectCrypto {
 
     /** Letters and digits that can't be mistaken for one another. */
     static let codeAlphabet = Array("23456789ABCDEFGHJKLMNPQRSTUVWXYZ")
-    static let codeLength = 12
 
-    static func newCode() -> String {
+    static func newCode(_ kind: CodeKind = .link) -> String {
         // 32 letters: five bits of each byte, every letter equally likely.
-        String(randomBytes(codeLength).map { codeAlphabet[Int($0 & 31)] })
+        String(randomBytes(kind.letters).map { codeAlphabet[Int($0 & 31)] })
     }
 
     /** K7QM-2XPD-9FTA */
@@ -137,17 +163,30 @@ enum ConnectCrypto {
             .joined(separator: "-")
     }
 
-    /** What was typed, as a code, or nil when it isn't one yet. */
-    static func readCode(_ typed: String) -> String? {
-        let code = typed.uppercased().filter { !$0.isWhitespace && $0 != "-" }
-        return code.count == codeLength && code.allSatisfy { codeAlphabet.contains($0) } ? code : nil
+    /** A QR code or a link holds an address with the code at its end. */
+    private static let addresses = ["#konnekt=", "kultr://konnekt/"]
+
+    /** What was typed or scanned, as a code, or nil when it isn't one yet. */
+    static func readCode(_ typed: String) -> TypedCode? {
+        var text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        for address in addresses {
+            guard let found = text.range(of: address, options: .caseInsensitive) else { continue }
+            text = String(text[found.upperBound...].prefix { !"&/?#".contains($0) })
+            break
+        }
+        let code = text.uppercased().filter { !$0.isWhitespace && $0 != "-" }
+        guard code.allSatisfy({ codeAlphabet.contains($0) }), let kind = CodeKind.allCases.first(where: { $0.letters == code.count }) else { return nil }
+        return TypedCode(kind: kind, code: code)
     }
 
+    /** What a visit's QR code says: a phone's camera opens Kultr in the browser with it, Kultr's own scanner reads the code. */
+    static func address(ofCode code: String) -> String { "https://evropiani.com/KultrWeb/#konnekt=\(code)" }
+
     /** The room a code opens and its key. Slow on purpose, so codes can't be tried out in bulk. */
-    static func link(ofCode code: String) -> (room: String, key: Data) {
+    static func link(ofCode code: String, _ kind: CodeKind = .link) -> (room: String, key: Data) {
         var out = [UInt8](repeating: 0, count: 64)
         let password = Array(code.utf8).map { Int8(bitPattern: $0) }
-        let salt = Array("kultr/code/1".utf8)
+        let salt = Array(kind.salt.utf8)
         CCKeyDerivationPBKDF(
             CCPBKDFAlgorithm(kCCPBKDF2), password, password.count, salt, salt.count,
             CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256), 300_000, &out, 64

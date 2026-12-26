@@ -73,6 +73,8 @@ struct Song: Codable, Hashable, Identifiable {
      * URL. Used for internet radio stations, which are not library tracks.
      */
     var kultrStreamUrl: String?
+    /** Kultr-only: a song of somebody else's, playing here over Konnekt. It has nothing to do with this library. */
+    var kultrVisit: Visiting?
 
     init(
         id: String,
@@ -152,7 +154,7 @@ struct Song: Codable, Hashable, Identifiable {
         case id, parent, title, album, artist, albumId, artistId, track, discNumber, year, genre, coverArt, size
         case contentType, suffix, transcodedContentType, transcodedSuffix, duration, bitRate, samplingRate
         case channelCount, path, playCount, played, created, starred, userRating, averageRating, bpm, comment
-        case musicBrainzId, isVideo, type, replayGain, kultrStreamUrl
+        case musicBrainzId, isVideo, type, replayGain, kultrStreamUrl, kultrVisit
     }
 
     init(from decoder: Decoder) throws {
@@ -195,13 +197,21 @@ struct Song: Codable, Hashable, Identifiable {
         type = c.string(.type)
         replayGain = c.object(ReplayGain.self, .replayGain)
         kultrStreamUrl = c.string(.kultrStreamUrl)
+        kultrVisit = c.object(Visiting.self, .kultrVisit)
     }
 
     var isStarred: Bool { !(starred ?? "").isEmpty }
     var isRadio: Bool { kultrStreamUrl != nil }
+    /** Not one of this library's songs: radio, or somebody else's. */
+    var isForeign: Bool { isRadio || kultrVisit != nil }
 
     /** The artwork id to ask the server for: the song's own, else its album's. */
     var artworkId: String? { coverArt ?? albumId }
+}
+
+/** A share link on the server: songs anyone with the address can hear, until it expires. */
+struct Share: Codable, Hashable {
+    var id: String
 }
 
 struct Album: Codable, Hashable, Identifiable {

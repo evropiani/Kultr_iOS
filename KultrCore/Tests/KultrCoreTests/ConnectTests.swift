@@ -2,7 +2,7 @@ import CryptoKit
 import XCTest
 @testable import KultrCore
 
-/** Play on device: the locks, against the values every Kultr has to arrive at, and what the devices say to each other. */
+/** Konnekt: the locks, against the values every Kultr has to arrive at, and what the devices say to each other. */
 final class ConnectTests: XCTestCase {
     /** tests/connect-vectors.json in the Kultr repository, made by an implementation of its own. */
     private static let vectorsText = """
@@ -30,13 +30,19 @@ final class ConnectTests: XCTestCase {
         "box": "q_Kz6U7FVrxQAAcXhvttnTvPNUzvDs3Fnl9aFe6uW5ZvAkdeFQNe0u1Kr7hlgRTjb039zahGdS0-VQY34UHu",
         "code": "K7QM2XPD9FTA",
         "codeRoom": "M13Iy4atA5XbWi6ihHktn5SOdvOx9qQQjYe7ne3wdoI",
-        "codeLinkKey": "9W5s49vD3_Mn3IBdmKLg0gB_BNVHmTq4xb5pupU2t2U"
+        "codeLinkKey": "9W5s49vD3_Mn3IBdmKLg0gB_BNVHmTq4xb5pupU2t2U",
+        "visitCode": "K7QM2XPD",
+        "visitRoom": "eYEEQsYoqOeeZxcJYpPRSTXPTjQV2zMEJQKZq8YuwGY",
+        "visitLinkKey": "q1PwSI9haHCQtz80X3LnLxKwlgh6bOYnkIdjWFfBB7c",
+        "hostPub": "BBByDbh039Q3lp2Gj8RliAC_UGfslyPAHa-BxU1GvaH8rouvklYegjz6E_xsfqdC5q0y7GT9xHLiVwi9N6IoSYQ",
+        "visitSecret": "7hqOURSOVlLnOsfbv9OCyfDfgpcoZZkgHeUmiyd9sKg"
     }
     """
 
     private struct Vectors: Decodable {
         struct Handover: Decodable, Equatable { let s: String; let p: String }
         let room, sealed, linkSealed, askerPub, giverPub, r, question, answer, number, box, code, codeRoom, codeLinkKey: String
+        let visitCode, visitRoom, visitLinkKey, hostPub, visitSecret: String
         let step: Int
         let message: ConnectMessage
         let boxed: Handover
@@ -126,11 +132,77 @@ final class ConnectTests: XCTestCase {
         XCTAssertEqual(link.room, v.codeRoom)
         XCTAssertEqual(ConnectCrypto.base64url(link.key), v.codeLinkKey)
         let code = ConnectCrypto.newCode()
-        XCTAssertEqual(ConnectCrypto.readCode(" \(ConnectCrypto.showCode(code).lowercased()) "), code)
+        XCTAssertEqual(ConnectCrypto.readCode(" \(ConnectCrypto.showCode(code).lowercased()) "), TypedCode(kind: .link, code: code))
         XCTAssertEqual(ConnectCrypto.showCode("K7QM2XPD9FTA"), "K7QM-2XPD-9FTA")
         XCTAssertNil(ConnectCrypto.readCode("K7QM-2XPD-9FT"))
         XCTAssertNil(ConnectCrypto.readCode("K7QM-2XPD-9FT0"))
         XCTAssertEqual(ConnectCrypto.codeAlphabet.count, 32)
+    }
+
+    func testVisitCodes() throws {
+        let v = try vectors
+        let door = ConnectCrypto.link(ofCode: v.visitCode, .visit)
+        XCTAssertEqual(door.room, v.visitRoom)
+        XCTAssertEqual(ConnectCrypto.base64url(door.key), v.visitLinkKey)
+        let guest = try P256.KeyAgreement.PrivateKey(rawRepresentation: seed("asker"))
+        let host = try P256.KeyAgreement.PrivateKey(rawRepresentation: seed("host"))
+        XCTAssertEqual(ConnectCrypto.publicText(host), v.hostPub)
+        for (mine, theirs) in [(guest, v.hostPub), (host, v.askerPub)] {
+            let secret = try ConnectCrypto.visitSecret(mine, theirs: theirs, guest: v.askerPub, host: v.hostPub, door: door.key)
+            XCTAssertEqual(ConnectCrypto.base64url(secret), v.visitSecret)
+        }
+        XCTAssertThrowsError(try ConnectCrypto.visitSecret(guest, theirs: "nonsense", guest: v.askerPub, host: v.hostPub, door: door.key))
+
+        let code = ConnectCrypto.newCode(.visit)
+        for way in [ConnectCrypto.showCode(code).lowercased(), ConnectCrypto.address(ofCode: code), "kultr://konnekt/\(code)", " KULTR://KONNEKT/\(code.lowercased())?x=1"] {
+            XCTAssertEqual(ConnectCrypto.readCode(way), TypedCode(kind: .visit, code: code), way)
+        }
+        XCTAssertNil(ConnectCrypto.readCode("https://evropiani.com/"))
+        XCTAssertNil(ConnectCrypto.readCode(""))
+    }
+
+    func testSongsOnAVisit() throws {
+        let song = Song(id: "5", title: "T", album: "B", artist: "A", albumId: "al", coverArt: "cover", suffix: "m4a", duration: 100, bitRate: 900)
+        var lent = SongRef(song, onVisit: "V")
+        XCTAssertEqual([lent.sf, lent.ai, lent.c], ["alac", "al", nil])
+        lent.u = "aa.bb.cc"
+        let guest = lent.visitor("V", base: "https://music.example/nd/share/s/")
+        XCTAssertEqual(guest.id, "konnekt:V:5")
+        XCTAssertEqual(guest.kultrVisit?.link, "https://music.example/nd/share/s/aa.bb.cc")
+        XCTAssertTrue(guest.isForeign && !guest.isRadio)
+        // It survives being saved with the queue.
+        XCTAssertEqual(try JSONDecoder().decode(Song.self, from: JSONEncoder().encode(guest)), guest)
+        // No other address than a shared song's.
+        for u in ["https://music.example/admin", "javascript:1", "ftp://x/share/s/a.b.c", "https://x/share/s/a.b.c?a=b", "https://x/share/s/a.b.c#share/s/a.b.c"] {
+            lent.u = u
+            XCTAssertNil(lent.visitor("V", base: nil).kultrVisit?.link, u)
+        }
+        // They go back as what they are, and mean nothing to anybody else.
+        XCTAssertEqual(SongRef(guest, onVisit: "V").id, "5")
+        XCTAssertEqual(SongRef(guest, onVisit: "V").v, true)
+        XCTAssertEqual(SongRef(guest, onVisit: "W").id, "konnekt:V:5")
+        XCTAssertNil(SongRef(guest, onVisit: "W").v)
+        XCTAssertEqual(Visiting.wireId(guest, "V"), "5")
+        XCTAssertEqual(Visiting.wireId(guest, nil), "konnekt:V:5")
+        let cover = try XCTUnwrap(Visiting.cover(of: guest.coverArt))
+        XCTAssertEqual([cover.visit, cover.song], ["V", "5"])
+        XCTAssertNil(Visiting.cover(of: "cover"))
+        XCTAssertNil(Visiting.cover(of: nil))
+        let bad = #"{"k":"cmd","s":"a","n":1,"to":"b","c":1,"do":"start","i":0,"src":"","songs":[{"id":"1","t":"T","st":"file:///etc/passwd"}]}"#
+        XCTAssertFalse(try JSONDecoder().decode(ConnectMessage.self, from: Data(bad.utf8)).isComplete)
+    }
+
+    func testAddressesInAShare() {
+        let claims = ConnectCrypto.base64url(Data(#"{"id":"song-1"}"#.utf8))
+        let list = "#EXTM3U\n#EXTINF:1,A - B\r\nhttp://localhost:4533/share/s/aa.\(claims).cc\r\nhttps://elsewhere.example/other\n"
+        XCTAssertEqual(ShareLinks.addresses(in: list, server: "https://music.example/nd"), ["song-1": "https://music.example/nd/share/s/aa.\(claims).cc"])
+        XCTAssertEqual(ShareLinks.publicBase("https://music.example", "https://share.example"), "https://share.example")
+        XCTAssertEqual(ShareLinks.publicBase("https://music.example/", "http://share.example"), "https://music.example")
+        for host in ["10.0.0.5", "nas", "nas.local", "172.20.1.1", "::1", "100.64.0.1", "localhost"] { XCTAssertTrue(ShareLinks.isPrivate(host), host) }
+        for host in ["172.32.1.1", "10.example.com", "music.example", "100.128.0.1"] { XCTAssertFalse(ShareLinks.isPrivate(host), host) }
+        XCTAssertTrue(ShareLinks.isMusic("audio/flac") && ShareLinks.isMusic(nil))
+        XCTAssertFalse(ShareLinks.isMusic("application/json; charset=utf-8") || ShareLinks.isMusic("text/html"))
+        XCTAssertEqual(ShareLinks.server(of: "https://Music.example/share/s/a.b.c"), "https://music.example:443")
     }
 
     func testSongsAreFoundInAnotherLibrary() async {
@@ -155,6 +227,8 @@ final class ConnectTests: XCTestCase {
         XCTAssertEqual(found, ["1"])
         found = await find([SongRef(id: "2", t: "Something", a: "Else")], same: false)
         XCTAssertEqual(found, [nil])
+        found = await find([SongRef(id: "konnekt:V:2", t: "Hurt", a: "Johnny Cash")], same: true)
+        XCTAssertEqual(found, [nil], "somebody else's, on one of one's own devices")
         found = await find([SongRef(id: "r", t: "FM4", st: "https://example.org/fm4")], same: false)
         XCTAssertEqual(found, ["r"])
     }
@@ -185,7 +259,7 @@ final class ConnectTests: XCTestCase {
         }
 
         // What leaves here has the names the others know, and nothing that isn't there.
-        var order = ConnectMessage.load([SongRef(id: "1", t: "T")], index: 0, positionMs: 1_500, play: true, source: "Album", repeats: "all")
+        var order = ConnectMessage.load(Packed(refs: [SongRef(id: "1", t: "T")]), index: 0, positionMs: 1_500, play: true, source: "Album", repeats: "all")
         order.s = "x"
         order.n = 1
         order.to = "y"
