@@ -28,6 +28,8 @@ final class PhoneVolume {
     var isSystem: Bool { way != .own }
 
     private var way = Way.unknown
+    /** Kultr's own is used only because iOS left the slider alone while Kultr was out of sight. */
+    @ObservationIgnored private var tryAgain = false
     @ObservationIgnored private unowned let graph: AppGraph
     @ObservationIgnored private let view = MPVolumeView(frame: CGRect(x: 0, y: 0, width: 200, height: 40))
     @ObservationIgnored private var observer: NSKeyValueObservation?
@@ -63,6 +65,10 @@ final class PhoneVolume {
         let wanted = min(100, max(0, wanted))
         percent = wanted
         heldUntil = Date().addingTimeInterval(1)
+        if tryAgain, UIApplication.shared.applicationState == .active {
+            tryAgain = false
+            way = .unknown
+        }
         if way == .own {
             graph.player.setVolume(wanted)
         } else {
@@ -101,12 +107,15 @@ final class PhoneVolume {
         if way != .own, graph.player.ownState.isPlaying {
             let now = Double(AVAudioSession.sharedInstance().outputVolume) * 100
             // The iPhone has sixteen steps.
+            let hidden = UIApplication.shared.applicationState != .active
             if abs(now - wanted) < 7 {
                 if way == .unknown { PlaybackLog.note("The volume follows Kultr's slider") }
                 way = .system
-            } else if way == .unknown {
-                PlaybackLog.note("The volume stayed at \(Int(now)) instead of \(Int(wanted)): Kultr's own is used from now on")
+                if graph.player.volume < 100 { graph.player.setVolume(100) }
+            } else if way == .unknown || hidden {
+                PlaybackLog.note("The volume stayed at \(Int(now)) instead of \(Int(wanted)): Kultr's own is used \(hidden ? "until Kultr is open again" : "from now on")")
                 way = .own
+                tryAgain = hidden
                 graph.player.setVolume(wanted)
             }
         }
