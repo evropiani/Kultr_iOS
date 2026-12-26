@@ -149,7 +149,7 @@ struct CollectionMenuItems: View {
         let songs = self.songs
         let name = self.name
         Task { @MainActor in
-            let list = await songs().filter { !$0.isRadio }
+            let list = await songs().filter { !$0.isForeign }
             if list.isEmpty {
                 AppGraph.shared.messages.show("“\(name)” has no tracks here yet.")
             } else {

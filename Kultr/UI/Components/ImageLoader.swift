@@ -40,9 +40,7 @@ final class ImageLoader: @unchecked Sendable {
 
     func image(_ url: URL, pixelSize: Int) async -> UIImage? {
         if let hit = cached(url, pixelSize: pixelSize) { return hit }
-        guard let result = try? await session.data(from: url) else { return nil }
-        if let http = result.1 as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return nil }
-        guard let image = Self.downsample(result.0, pixelSize: pixelSize) else { return nil }
+        guard let data = await data(url), let image = Self.downsample(data, pixelSize: pixelSize) else { return nil }
         let cost = Int(image.size.width * image.size.height * image.scale * image.scale * 4)
         memory.setObject(image, forKey: key(url, pixelSize), cost: cost)
         return image
@@ -54,9 +52,24 @@ final class ImageLoader: @unchecked Sendable {
      * ones out of the cache. The file itself still comes from the disk cache.
      */
     func largeImage(_ url: URL, pixelSize: Int) async -> UIImage? {
+        guard let data = await data(url) else { return nil }
+        return Self.downsample(data, pixelSize: pixelSize)
+    }
+
+    /** The cover of a song on somebody else's device has no address on the internet: Konnekt asks the device for it. */
+    static func visitorURL(_ coverId: String) -> URL? {
+        coverId.addingPercentEncoding(withAllowedCharacters: visitorCharacters).flatMap(URL.init(string:))
+    }
+
+    private static let visitorCharacters = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.:")
+
+    private func data(_ url: URL) async -> Data? {
+        if let id = url.absoluteString.removingPercentEncoding, let (visit, song) = Visiting.cover(of: id) {
+            return await AppGraph.shared.devices.cover(visit, song)
+        }
         guard let result = try? await session.data(from: url) else { return nil }
         if let http = result.1 as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return nil }
-        return Self.downsample(result.0, pixelSize: pixelSize)
+        return result.0
     }
 
     static func downsample(_ data: Data, pixelSize: Int) -> UIImage? {

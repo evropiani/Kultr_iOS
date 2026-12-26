@@ -112,7 +112,7 @@ final class Karousel {
     }
 
     func next(_ input: Input) async -> [Song] {
-        let seeds = input.seeds.filter { !$0.isRadio && !($0.artist ?? "").trimmingCharacters(in: .whitespaces).isEmpty }
+        let seeds = input.seeds.filter { !$0.isForeign && !($0.artist ?? "").trimmingCharacters(in: .whitespaces).isEmpty }
         if seeds.isEmpty || input.count <= 0 { return [] }
         random = Random(base: input.random)
         var seenArtists = Set<String>()
@@ -162,7 +162,7 @@ final class Karousel {
                 let song = pool.removeFirst()
                 let songKey = Self.key(song)
                 let artist = Self.artistKey(song.artist)
-                if song.isRadio || taken.contains(song.id) || taken.contains(songKey) || perArtist[artist, default: 0] >= Self.maxPerArtist { continue }
+                if song.isForeign || taken.contains(song.id) || taken.contains(songKey) || perArtist[artist, default: 0] >= Self.maxPerArtist { continue }
                 taken.insert(song.id)
                 taken.insert(songKey)
                 perArtist[artist, default: 0] += 1

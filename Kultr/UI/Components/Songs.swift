@@ -52,7 +52,7 @@ struct SongMenuItems: View {
         Button { actions.play([song]) } label: { Label("Play", systemImage: "play.fill") }
         Button { actions.playNext([song]) } label: { Label("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") }
         Button { actions.enqueue([song]) } label: { Label("Add to queue", systemImage: "music.note.list") }
-        if !song.isRadio {
+        if !song.isForeign {
             Button { actions.addToPlaylist([song]) } label: { Label("Add to playlist…", systemImage: "text.badge.plus") }
             Button { actions.addToCrate(.songs([song])) } label: { Label("Add to crate…", systemImage: "shippingbox") }
             if AppGraph.shared.ui.isStarred(song) {

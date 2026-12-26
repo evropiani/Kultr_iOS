@@ -107,7 +107,7 @@ struct Station: Codable, Hashable, Identifiable {
      * is the day ("2026-01-31") a track must have been added on or after.
      */
     func matches(_ song: Song, _ analysis: TrackAnalysis?, tagged: Set<String> = [], addedSince: String? = nil) -> Bool {
-        if song.isRadio { return false }
+        if song.isForeign { return false }
         if let tags, !tags.isEmpty {
             guard song.albumId.map({ tagged.contains($0) }) == true || song.artistId.map({ tagged.contains($0) }) == true else { return false }
         }

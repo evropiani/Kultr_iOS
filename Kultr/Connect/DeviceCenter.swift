@@ -17,8 +17,9 @@ enum DevicePhase {
     case ready
 }
 
-/** Another Kultr of the same person, connected right now. */
+/** Another Kultr, connected right now. */
 struct LinkedDevice: Identifiable, Equatable {
+    /** The device's own, or the visit's for one that isn't the person's. */
     let id: String
     var name: String
     /** `web`, `desktop`, `ios` or `android`. */
@@ -30,6 +31,8 @@ struct LinkedDevice: Identifiable, Equatable {
     /** Signed in to the same Navidrome account, so ids mean the same there. */
     var sameLibrary: Bool
     var state: ConnectMessage?
+    /** The visit it is here on, or nil for one of the person's own. */
+    var visit: String?
 
     var isPlaying: Bool { state?.p == "playing" || state?.p == "loading" }
 }
@@ -83,17 +86,47 @@ struct OrderResult {
     var ok = false
     /** Songs that device doesn't have. */
     var missing = 0
-    /** `blocked`, `missing` or `failed`. */
+    /** `blocked`, `missing`, `unreachable` or `failed`. */
     var why: String?
 }
 
+/** This device in one room: a new one for every connection, because what was said to the last one is void. */
+@MainActor
+final class Seat {
+    let line: MessengerLine
+    let keys: P256.KeyAgreement.PrivateKey
+    let lock: ConnectLock
+    /** For being asked at the door, which only the group's room has. */
+    let link: ConnectLock?
+    let visit: Visit?
+    let session = ConnectCrypto.newSession()
+    var count = 0
+    /** The last number heard from each session, so nothing counts twice. */
+    var heard: [String: Int] = [:]
+    /** Connections that show this device's queue and want to hear of changes. */
+    var watchers: Set<String> = []
+
+    init(line: MessengerLine, keys: P256.KeyAgreement.PrivateKey, lock: ConnectLock, link: ConnectLock?, visit: Visit?) {
+        self.line = line
+        self.keys = keys
+        self.lock = lock
+        self.link = link
+        self.visit = visit
+    }
+}
+
 /**
- * Play on device: this Kultr, the others linked with it, and what they do
- * for each other. Every Kultr is both ends at once: it plays what another
- * one asks for, and can be the remote control for another.
+ * Konnekt: this Kultr, the others linked with it, and what they do for each
+ * other. Every Kultr is both ends at once: it plays what another one asks
+ * for, and can be the remote control for another.
  *
- * How it works is in docs/PLAY-ON-DEVICE.md in the Kultr repository. The
- * group's secret is in the Keychain and never in a settings export.
+ * The person's own devices are a group and share one room. A device of
+ * somebody else is a visit (Visits.swift) and has a room for the two of them.
+ * What is said in either is the same; only the music travels differently
+ * (VisitMusic.swift), because a visitor can't sign in to this library.
+ *
+ * How it works is in docs/KONNEKT.md in the Kultr repository. The secrets are
+ * in the Keychain and never in a settings export.
  */
 @MainActor
 @Observable
@@ -104,23 +137,6 @@ final class DeviceCenter {
         var enabled = false
         /** By library: the devices linked at some time, connected now or not. */
         var known: [String: [KnownDevice]] = [:]
-    }
-
-    /** What this device is in the group: a new one for every connection. */
-    private final class Me {
-        let session = ConnectCrypto.newSession()
-        let keys: P256.KeyAgreement.PrivateKey
-        let lock: ConnectLock
-        let link: ConnectLock
-        var count = 0
-        /** The last number heard from each session, so nothing counts twice. */
-        var heard: [String: Int] = [:]
-
-        init(keys: P256.KeyAgreement.PrivateKey, lock: ConnectLock, link: ConnectLock) {
-            self.keys = keys
-            self.lock = lock
-            self.link = link
-        }
     }
 
     /** Where asking happens: the group's own room, or the one a code opened. */
@@ -174,6 +190,7 @@ final class DeviceCenter {
     private static let loadSeconds = 25.0
     private static let graceSeconds = 15.0
     private static let codeSeconds = 600.0
+    static let nameLength = 60
     /** How long Kultr stays reachable in the background with nothing playing; iOS allows about 30. */
     private static let napSeconds = 20.0
 
@@ -203,12 +220,16 @@ final class DeviceCenter {
     // ------------------------------------------------------------ inside --
 
     @ObservationIgnored private unowned let graph: AppGraph
+    /** Devices that aren't the person's own, connected with a code for a while. */
+    @ObservationIgnored private(set) lazy var visits = Visits(center: self, graph: graph)
     @ObservationIgnored private var saved = Saved()
+    /** The switch as it was the last time anyone looked. */
+    @ObservationIgnored private var on = false
     /** Goes up with every start and stop, so what was under way for an old one can tell. */
     @ObservationIgnored private var turn = 0
     @ObservationIgnored private var profile: ServerProfile?
     @ObservationIgnored private var line: MessengerLine?
-    @ObservationIgnored private var me: Me?
+    @ObservationIgnored private var me: Seat?
     @ObservationIgnored private var group: DeviceGroup?
     @ObservationIgnored private var retry: Task<Void, Never>?
     /** How often this device has looked around, and the last look each device answered. */
@@ -229,8 +250,6 @@ final class DeviceCenter {
     @ObservationIgnored private var codeLine: MessengerLine?
     @ObservationIgnored private var codeTimer: Task<Void, Never>?
 
-    /** Connections that show this device's queue and want to hear of changes. */
-    @ObservationIgnored private var watchers: Set<String> = []
     @ObservationIgnored private var shared: (signature: ConnectMessage, pos: Double, at: Double)?
     @ObservationIgnored private var shareTimer: Task<Void, Never>?
     @ObservationIgnored private var queueTimer: Task<Void, Never>?
@@ -256,7 +275,7 @@ final class DeviceCenter {
     @ObservationIgnored private var volumeHeldUntil = 0.0
 
     @ObservationIgnored private var inBackground = false
-    @ObservationIgnored private var asleep = false
+    @ObservationIgnored private(set) var asleep = false
     @ObservationIgnored private var nap: Task<Void, Never>?
     @ObservationIgnored private var napTask: UIBackgroundTaskIdentifier = .invalid
 
@@ -276,8 +295,13 @@ final class DeviceCenter {
     /** The controlled device's name, also while it is out of reach for a moment. */
     var controlledName: String? {
         guard let controlling else { return nil }
-        return controlled?.name ?? known.first { $0.id == controlling }?.name ?? "the other device"
+        return controlled?.name ?? visits.shown.first { $0.id == controlling }?.peer.name ?? known.first { $0.id == controlling }?.name ?? "the other device"
     }
+
+    /** This device in every room it is in right now, and in the one where `device` is. */
+    private var rooms: [Seat] { [me].compactMap { $0 } + visits.all.compactMap(\.seat) }
+    private func seat(with device: LinkedDevice) -> Seat? { device.visit == nil ? me : visits[device.visit]?.seat }
+    private var isWatched: Bool { rooms.contains { !$0.watchers.isEmpty } }
 
     /** Called once the rest of the graph exists. */
     func start() {
@@ -285,24 +309,26 @@ final class DeviceCenter {
         graph.network.observe { [weak self] in
             guard let self, self.graph.network.isOnline, !self.asleep else { return }
             self.line?.resume()
+            self.visits.networkChanged()
         }
         let center = NotificationCenter.default
         center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.inBackground = true
-                self?.napSoon()
+                self?.napOrStay()
             }
         }
         center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.inBackground = false
+                self?.graph.awake.stop()
                 self?.wake()
             }
         }
         // Clocks drift apart over a long track.
         let heartbeat = Timer(timeInterval: 20, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, !self.watchers.isEmpty, self.graph.player.ownState.isPlaying else { return }
+                guard let self, self.isWatched, self.graph.player.ownState.isPlaying else { return }
                 self.shareState(always: true)
             }
         }
@@ -340,6 +366,16 @@ final class DeviceCenter {
 
     /** Starts, stops or starts over, to match the switch and the library in use. */
     private func refreshConnection() {
+        if saved.enabled != on {
+            on = saved.enabled
+            if on { visits.resume() } else { visits.hideCode() }
+        }
+        if on { visits.tidy() }
+        refreshGroup()
+    }
+
+    /** The person's own devices, which come with the library in use. */
+    private func refreshGroup() {
         let active = graph.auth.active
         let usable = graph.auth.isLocal || graph.auth.client != nil
         let wanted = saved.enabled && usable ? active : nil
@@ -355,7 +391,7 @@ final class DeviceCenter {
     private func stop() {
         turn += 1
         retry?.cancel()
-        letGo()
+        letGoOfOwn()
         hideCode()
         line?.close()
         line = nil
@@ -364,15 +400,21 @@ final class DeviceCenter {
         offered = nil
         question = nil
         doors = [:]
-        watchers = []
         phase = .off
         number = nil
         company = false
         unanswered = false
-        devices = []
+        devices = visitors
         known = []
         requests = []
         busy = nil
+    }
+
+    private var visitors: [LinkedDevice] { devices.filter { $0.visit != nil } }
+
+    /** The group changes, which a shared device being controlled has nothing to do with. */
+    private func letGoOfOwn() {
+        if visits[controlling] == nil { letGo() }
     }
 
     private func findAgain(in seconds: Double, _ mine: Int) {
@@ -460,25 +502,28 @@ final class DeviceCenter {
         phase = .connecting
         number = nil
         unanswered = false
-        devices = []
+        devices = visitors
         requests = []
         line = MessengerLine(room: lock.room, events: .init(
             open: { [weak self] _ in
-                guard let self else { return }
-                // A new session each time: what was said to the last one is void.
-                self.me = Me(keys: keys, lock: lock, link: link)
-                self.watchers = []
-                self.watching = false
+                guard let self, let line = self.line else { return }
+                let mine = Seat(line: line, keys: keys, lock: lock, link: link, visit: nil)
+                self.me = mine
                 self.phase = .ready
                 self.lookAround()
-                self.shareState(always: true)
-                if self.controlling != nil { self.startGrace() }
+                self.shareState(always: true, as: mine)
+                if self.controlling != nil, self.visits[self.controlling] == nil {
+                    self.watching = false
+                    self.startGrace()
+                }
             },
-            message: { [weak self] from, sealed in self?.receive(from, sealed) },
+            message: { [weak self] from, sealed in
+                if let self, let me = self.me { self.receive(from, sealed, me) }
+            },
             left: { [weak self] in
-                self?.watchers.remove($0)
+                self?.me?.watchers.remove($0)
                 self?.forgetRequests(of: $0)
-                self?.gone($0)
+                self?.gone($0, visit: nil)
             },
             down: { [weak self] in
                 if self?.phase == .ready { self?.phase = .offline }
@@ -487,27 +532,91 @@ final class DeviceCenter {
         if asleep { line?.pause() }
     }
 
-    /** Sends to everyone in the group, or to one connection. */
-    private func say(_ message: ConnectMessage, to connection: String? = nil) {
-        guard let me, let line else { return }
-        me.count += 1
+    /** Joins the room of a visit; the visit keeps itself up from here. */
+    func join(_ visit: Visit) {
+        let lock = ConnectLock.group(secret: ConnectCrypto.bytes(base64url: visit.kept.secret) ?? Data())
+        let keys = P256.KeyAgreement.PrivateKey()
+        visit.line = MessengerLine(room: lock.room, events: .init(
+            open: { [weak self, weak visit] _ in
+                guard let self, let visit, let line = visit.line else { return }
+                let mine = Seat(line: line, keys: keys, lock: lock, link: nil, visit: visit)
+                visit.seat = mine
+                if self.controlling == visit.id { self.watching = false }
+                self.greet(askBack: true, as: mine)
+                self.shareState(always: true, as: mine)
+                // Nobody there, or somebody whose phone froze and who won't answer.
+                self.visits.lost(visit)
+            },
+            message: { [weak self, weak visit] from, sealed in
+                if let self, let seat = visit?.seat { self.receive(from, sealed, seat) }
+            },
+            left: { [weak self, weak visit] in
+                guard let self, let visit else { return }
+                visit.seat?.watchers.remove($0)
+                self.gone($0, visit: visit.id)
+                if visit.connection == $0 { self.visits.lost(visit) }
+            },
+            down: { [weak self, weak visit] in
+                guard let self, let visit else { return }
+                if let device = self.visitor(visit.id) { self.gone(device.connection, visit: visit.id) }
+                self.visits.lost(visit)
+            }
+        ))
+        if asleep { visit.line?.pause() }
+    }
+
+    /** Leaves it for good: the visit is over, and its songs go with it. */
+    func leave(_ visit: Visit) {
+        if controlling == visit.id { letGo() }
+        visit.seat = nil
+        devices.removeAll { $0.visit == visit.id }
+        if busy == visit.id { busy = nil }
+        graph.player.dropVisit(visit.id)
+        neededChanged()
+    }
+
+    /** Sends to everyone in a room, or to one connection there. */
+    func say(_ message: ConnectMessage, to connection: String? = nil, as seat: Seat?) {
+        guard let seat else { return }
+        seat.count += 1
         var signed = message
-        signed.s = me.session
-        signed.n = me.count
-        guard let sealed = try? me.lock.seal(signed) else { return }
-        line.send(sealed, to: connection)
+        signed.s = seat.session
+        signed.n = seat.count
+        guard let sealed = try? seat.lock.seal(signed) else { return }
+        seat.line.send(sealed, to: connection)
     }
 
-    private func greet(askBack: Bool, to connection: String? = nil) {
-        guard let me else { return }
-        var hello = introduction("hello", pub: ConnectCrypto.publicText(me.keys))
+    /** To one device, wherever it is. */
+    private func say(_ message: ConnectMessage, to device: LinkedDevice) {
+        say(message, to: device.connection, as: seat(with: device))
+    }
+
+    private func visitor(_ visit: String) -> LinkedDevice? { devices.first { $0.visit == visit } }
+
+    /** To the other device of `visit`, about a direct connection. */
+    func signal(_ visit: Visit, _ message: ConnectMessage) {
+        guard let device = visitor(visit.id) else { return }
+        var addressed = message
+        addressed.to = device.session
+        say(addressed, to: device)
+    }
+
+    /** False when that device isn't there right now. */
+    func ask(_ visit: String, _ message: ConnectMessage) -> Bool {
+        guard let device = visitor(visit) else { return false }
+        say(message, to: device)
+        return true
+    }
+
+    private func greet(askBack: Bool, to connection: String? = nil, as seat: Seat) {
+        var hello = introduction("hello", pub: ConnectCrypto.publicText(seat.keys))
         hello.v = ConnectProtocol.version
-        hello.lib = group?.account == true ? "n" : ""
+        hello.lib = seat.visit == nil && group?.account == true ? "n" : ""
         if askBack { hello.ask = true }
-        say(hello, to: connection)
+        say(hello, to: connection, as: seat)
     }
 
-    private func introduction(_ kind: String, pub: String) -> ConnectMessage {
+    func introduction(_ kind: String, pub: String) -> ConnectMessage {
         var message = ConnectMessage(kind)
         message.id = saved.id
         message.name = name
@@ -518,82 +627,116 @@ final class DeviceCenter {
 
     /** Asks who is there, and lets go of those who don't answer: a phone iOS froze still looks connected. */
     func lookAround() {
-        guard phase == .ready else { return }
+        let open = rooms.filter(\.line.isOpen)
+        if open.isEmpty { return }
         let before = devices
         looks += 1
         let look = looks
-        greet(askBack: true)
+        for seat in open { greet(askBack: true, as: seat) }
         _ = after(Self.answerSeconds) { [weak self] in
             guard let self else { return }
             for old in before where self.answered[old.id, default: 0] < look {
-                if let device = self.devices.first(where: { $0.id == old.id }), device.session == old.session { self.gone(device.connection) }
+                if let device = self.devices.first(where: { $0.id == old.id }), device.session == old.session { self.gone(device.connection, visit: device.visit) }
             }
         }
     }
 
-    private func receive(_ from: String, _ sealed: String) {
-        guard let me, let line else { return }
-        if me.link.fits(sealed) {
-            if let message = me.link.read(sealed) { heardAtTheDoor(from, message, line: line, lock: me.link) }
+    private func receive(_ from: String, _ sealed: String, _ seat: Seat) {
+        let visit = seat.visit
+        if let link = seat.link, link.fits(sealed) {
+            if let message = link.read(sealed) { heardAtTheDoor(from, message, line: seat.line, lock: link) }
             return
         }
-        guard let message = me.lock.read(sealed), message.n > me.heard[message.s] ?? 0 else { return }
-        me.heard[message.s] = message.n
+        guard let message = seat.lock.read(sealed), message.n > seat.heard[message.s] ?? 0 else { return }
+        seat.heard[message.s] = message.n
 
         if message.k == "hello" {
             guard message.id != saved.id else { return }
-            heardHello(from, message)
+            heardHello(from, message, seat)
             if message.ask == true {
-                greet(askBack: false, to: from)
-                shareState(always: true, to: from)
+                greet(askBack: false, to: from, as: seat)
+                shareState(always: true, to: from, as: seat)
             }
             return
         }
-        guard let at = devices.firstIndex(where: { $0.connection == from && $0.session == message.s }) else { return }
+        guard let at = devices.firstIndex(where: { $0.connection == from && $0.session == message.s && $0.visit == visit?.id }) else { return }
         let device = devices[at]
         switch message.k {
         case "state":
             devices[at].state = message
             if controlling == device.id { heardState(message) }
+            if visit != nil { neededChanged() }
         case "queue":
             if controlling == device.id { heardQueue(message, device) }
         case "watch":
             if message.on == true {
-                watchers.insert(from)
-                shareQueue(to: from)
-                shareState(always: true, to: from)
+                seat.watchers.insert(from)
+                shareQueue(to: from, as: seat)
+                shareState(always: true, to: from, as: seat)
             } else {
-                watchers.remove(from)
+                seat.watchers.remove(from)
             }
         case "cmd":
-            if message.to == me.session { Task { await obey(message, device) } }
+            if message.to == seat.session { Task { await obey(message, device) } }
         case "done":
-            if message.to == me.session, let c = message.c { orders.removeValue(forKey: c)?(message) }
+            if message.to == seat.session, let c = message.c { orders.removeValue(forKey: c)?(message) }
         case "moved":
-            if message.to == saved.id { moveOn(message, me) }
+            if visit == nil, message.to == saved.id { moveOn(message, seat) }
         case "removed":
-            if message.to == saved.id { wasRemoved() }
+            if visit == nil, message.to == saved.id { wasRemoved() }
+        case "bye":
+            if let visit { visits.end(visit, .there) }
+        case "nap":
+            if let visit { visits.naps(visit) }
+        case "art":
+            if let visit, let id = message.id { sendCover(visit, id) }
+        case "pic":
+            if let visit, let id = message.id { visits.covers.heard(visit.id, id, message.d.flatMap(ConnectCrypto.bytes(base64url:))) }
+        case "rtc":
+            if let visit, message.to == seat.session { visit.music.heard(message) }
         default:
             break
         }
     }
 
-    private func heardHello(_ connection: String, _ hello: ConnectMessage) {
-        guard let id = hello.id, let name = hello.name, let os = hello.os, let pub = hello.pub else { return }
+    /** The other device wants a cover of one of this one's songs. */
+    private func sendCover(_ visit: Visit, _ id: String) {
+        let url = visit.music.offeredSong(id).flatMap { coverURL($0.artworkId, 400, client: graph.auth.client) }
+        Task {
+            var message = ConnectMessage("pic")
+            message.id = id
+            if let url, let image = await ImageLoader.shared.image(url, pixelSize: VisitCovers.side) {
+                message.d = image.jpegData(compressionQuality: 0.8).map(ConnectCrypto.base64url)
+            }
+            if !visit.over { _ = ask(visit.id, message) }
+        }
+    }
+
+    private func heardHello(_ connection: String, _ hello: ConnectMessage, _ seat: Seat) {
+        guard let from = hello.id, let given = hello.name, let os = hello.os, let pub = hello.pub else { return }
+        let visit = seat.visit
+        let name = String(given.prefix(Self.nameLength))
+        if let visit {
+            // The code let in one device, and only that one.
+            guard from == visit.peer.id else { return }
+            visits.here(visit, connection, name: name, os: os)
+        }
+        let id = visit?.id ?? from
         answered[id] = looks
         let old = devices.first { $0.id == id }
         let device = LinkedDevice(
             id: id,
-            name: String(name.prefix(60)),
+            name: name,
             os: os,
             connection: connection,
             session: hello.s,
             pub: pub,
-            sameLibrary: hello.lib == "n" && group?.account == true,
-            state: old?.session == hello.s ? old?.state : nil
+            sameLibrary: visit == nil && hello.lib == "n" && group?.account == true,
+            state: old?.session == hello.s ? old?.state : nil,
+            visit: visit?.id
         )
         devices = (devices.filter { $0.id != id } + [device]).sorted { ($0.name.lowercased(), $0.id) < ($1.name.lowercased(), $1.id) }
-        remember(KnownDevice(id: id, name: device.name, os: os))
+        if visit == nil { remember(KnownDevice(id: id, name: name, os: os)) }
         // Back after a dropout, while this Kultr is its remote control.
         if controlling == id, !watching || old?.session != hello.s {
             grace?.cancel()
@@ -605,7 +748,7 @@ final class DeviceCenter {
         var message = ConnectMessage("watch")
         message.on = on
         watching = on
-        say(message, to: device.connection)
+        say(message, to: device)
     }
 
     private func remember(_ device: KnownDevice) {
@@ -618,17 +761,23 @@ final class DeviceCenter {
     }
 
     /** Off the list. One that was only slow to answer still hears of changes. */
-    private func gone(_ connection: String) {
-        guard let device = devices.first(where: { $0.connection == connection }) else { return }
-        devices.removeAll { $0.connection == connection }
-        // It may only have changed networks.
-        if controlling == device.id { startGrace() }
+    private func gone(_ connection: String, visit: String?) {
+        guard let device = devices.first(where: { $0.connection == connection && $0.visit == visit }) else { return }
+        devices.removeAll { $0.id == device.id }
+        if let visit {
+            // A visit lasts a while longer than this, and ends for both at once.
+            if let visit = visits[visit] { visits.lost(visit) }
+            neededChanged()
+        } else if controlling == device.id {
+            // It may only have changed networks.
+            startGrace()
+        }
     }
 
     private func startGrace() {
         grace?.cancel()
         grace = after(Self.graceSeconds) { [weak self] in
-            guard let self, self.controlling != nil, self.controlled == nil, !self.asleep else { return }
+            guard let self, self.controlling != nil, self.controlled == nil, !self.asleep, self.visits[self.controlling] == nil else { return }
             let name = self.controlledName ?? "The other device"
             self.letGo()
             self.graph.messages.show("\(name) can't be reached any more.", .warning)
@@ -641,7 +790,7 @@ final class DeviceCenter {
      * Asks the devices in `room` to let this one in. First comes only a
      * commitment to this device's key. A linked device answers it with
      * something only the group can work out, and out of both comes the number
-     * both screens show; docs/PLAY-ON-DEVICE.md says why.
+     * both screens show; docs/KONNEKT.md says why.
      */
     private func ask(room: String, key: Data, account: Bool) {
         let mine = turn
@@ -654,7 +803,7 @@ final class DeviceCenter {
         number = nil
         company = false
         unanswered = false
-        devices = []
+        devices = visitors
         requests = []
         let knock = { [weak self] in
             guard let self, self.isAsking(asked, mine) else { return }
@@ -752,7 +901,7 @@ final class DeviceCenter {
     }
 
     private func linked() {
-        graph.messages.success("This device is linked. Your devices are under “Play on device”.")
+        graph.messages.success("This device is linked. Your devices are under Konnekt.")
     }
 
     /** The answer to "Did you just allow this device?" */
@@ -787,11 +936,11 @@ final class DeviceCenter {
             if let q = message.q, doors[q]?.id == message.to { closeRequests([q]) }
             return
         }
-        guard let id = message.id, let name = message.name.map({ String($0.prefix(60)) }), let os = message.os, let group, id != saved.id else { return }
+        guard let id = message.id, let name = message.name.map({ String($0.prefix(Self.nameLength)) }), let os = message.os, let group, id != saved.id else { return }
         guard let q = message.q else {
             // Up to 2.4, a device in between could have made the numbers match.
             if Date().timeIntervalSince(oldKultrAt) > 600 {
-                graph.messages.show("“\(name)” wants to be linked for “Play on device”, but its Kultr is too old. Update it first.", .warning, long: true)
+                graph.messages.show("“\(name)” wants to be linked for Konnekt, but its Kultr is too old. Update it first.", .warning, long: true)
             }
             oldKultrAt = Date()
             return
@@ -897,12 +1046,17 @@ final class DeviceCenter {
     }
 
     /** Asks the device that shows `code` to link this one. */
-    func enterCode(_ code: String) {
-        guard profile != nil else { return }
+    private func enterCode(_ code: String) {
+        // Typing in a code says it all: the switch goes on with it.
+        if !enabled { setEnabled(true) }
+        guard profile != nil else {
+            graph.messages.show("Sign in to a server or choose a music folder first.", .warning)
+            return
+        }
         turn += 1
         let mine = turn
         retry?.cancel()
-        letGo()
+        letGoOfOwn()
         hideCode()
         phase = .connecting
         Task {
@@ -914,6 +1068,8 @@ final class DeviceCenter {
     // -------------------------------------------------------- the switch --
 
     func setEnabled(_ on: Bool) {
+        // Switched off, this device is nobody's: the visits end too.
+        if !on { visits.endAll() }
         saved.enabled = on
         save()
         enabled = on
@@ -921,10 +1077,10 @@ final class DeviceCenter {
     }
 
     func rename(_ text: String) {
-        saved.name = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
+        saved.name = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.nameLength))
         save()
         name = saved.name.isEmpty ? Self.defaultName : saved.name
-        greet(askBack: false)
+        for seat in rooms { greet(askBack: false, as: seat) }
     }
 
     /** From "waiting to be let in" or "not allowed": asks again, or goes back to the group it had. */
@@ -992,7 +1148,8 @@ final class DeviceCenter {
             // Another library was picked meanwhile, or the switch turned off.
             guard mine == turn, self.group == group else { return }
             if controlling == id { letGo() }
-            for device in devices {
+            let own = devices.filter { $0.visit == nil }
+            for device in own {
                 var message = ConnectMessage(device.id == id ? "removed" : "moved")
                 message.to = device.id
                 if device.id != id {
@@ -1000,9 +1157,9 @@ final class DeviceCenter {
                     message.pub = made.pub
                     message.box = made.box
                 }
-                say(message, to: device.connection)
+                say(message, to: device)
             }
-            let kept = Set(devices.map(\.id)).subtracting([id])
+            let kept = Set(own.map(\.id)).subtracting([id])
             saved.known[profile.id] = (saved.known[profile.id] ?? []).filter { kept.contains($0.id) }
             save()
             known = saved.known[profile.id] ?? []
@@ -1015,7 +1172,7 @@ final class DeviceCenter {
         }
     }
 
-    private func moveOn(_ message: ConnectMessage, _ was: Me) {
+    private func moveOn(_ message: ConnectMessage, _ was: Seat) {
         guard let group, let profile, let pub = message.pub, let box = message.box,
               let given = try? ConnectCrypto.open(box: box, giver: pub, for: saved.id, with: was.keys),
               let handover = try? JSONDecoder().decode(Handover.self, from: given)
@@ -1031,10 +1188,63 @@ final class DeviceCenter {
     private func wasRemoved() {
         if let profile { forget(profile.id) }
         setEnabled(false)
-        graph.messages.show("This device was removed from “Play on device”.", .warning)
+        graph.messages.show("This device was removed from Konnekt.", .warning)
+    }
+
+    // ---------------------------------------------------- shared devices --
+
+    /** Shows a code that connects one other device for a while, whoever's it is. */
+    func showVisitCode() {
+        if !enabled { setEnabled(true) }
+        visits.showCode()
+    }
+
+    /** What was typed or scanned: links this device, or connects it with somebody else's. */
+    func enter(_ typed: TypedCode) {
+        if typed.kind == .link { enterCode(typed.code) } else { visits.enterCode(typed.code) }
+    }
+
+    /** The ✕ beside its name. */
+    func disconnect(_ visit: String) {
+        if let visit = visits[visit] { visits.end(visit, .here) }
+    }
+
+    /** For the player: a song of somebody else's. Nil when that device isn't connected any more. */
+    func visitorSong(_ song: Song) -> VisitorSong? {
+        visits[song.kultrVisit?.visit].map { VisitorSong(visit: $0, song: song) }
+    }
+
+    /** The picture behind a visitor's cover id (`Visiting.cover`), or nil when there is none. */
+    func cover(_ visit: String, _ song: String) async -> Data? {
+        visits[visit] == nil ? nil : await visits.covers.get(visit, song)
     }
 
     // ----------------------------------------------- in the background --
+
+    /**
+     * A shared device plays music it gets straight from this iPhone: if iOS
+     * put Kultr to sleep now, the music there would stop.
+     */
+    private var isNeeded: Bool {
+        devices.contains { visits[$0.visit]?.serving == true && $0.isPlaying && $0.state?.song?.v == true }
+    }
+
+    /** That may have changed. */
+    func neededChanged() {
+        if inBackground { napOrStay() }
+    }
+
+    private func napOrStay() {
+        guard inBackground else { return }
+        let playing = graph.player.ownState.isActive
+        let needed = isNeeded && !asleep
+        if playing || needed {
+            if asleep || nap != nil { wake() }
+        } else {
+            napSoon()
+        }
+        if needed && !playing { graph.awake.start() } else { graph.awake.stop() }
+    }
 
     /**
      * iOS stops an app in the background soon after its music does. Until
@@ -1042,7 +1252,7 @@ final class DeviceCenter {
      * device says goodbye, so nobody waits for an answer.
      */
     private func napSoon() {
-        guard inBackground, line != nil, !asleep, nap == nil, !graph.player.ownState.isActive else { return }
+        guard line != nil || !visits.all.isEmpty, !asleep, nap == nil else { return }
         napTask = UIApplication.shared.beginBackgroundTask(withName: "kultr.devices") { [weak self] in
             MainActor.assumeIsolated { self?.sleep() }
         }
@@ -1054,6 +1264,8 @@ final class DeviceCenter {
         nap = nil
         if !asleep {
             asleep = true
+            graph.awake.stop()
+            visits.sleep()
             line?.pause()
             codeLine?.pause()
             if phase == .ready { phase = .offline }
@@ -1077,8 +1289,10 @@ final class DeviceCenter {
             if phase == .offline, me != nil { phase = .connecting }
             line?.resume()
             codeLine?.resume()
+            visits.wake()
         } else if !inBackground {
             line?.resume()
+            visits.wake()
             lookAround()
         }
     }
@@ -1089,16 +1303,10 @@ final class DeviceCenter {
 
     /** The player here did something: the others may want to know. */
     func playerChanged() {
-        if inBackground {
-            if graph.player.ownState.isActive {
-                if asleep || nap != nil { wake() }
-            } else {
-                napSoon()
-            }
-        }
-        guard me != nil else { return }
+        napOrStay()
+        if rooms.isEmpty { return }
         let own = graph.player.ownState
-        if !watchers.isEmpty, queueTimer == nil {
+        if isWatched, queueTimer == nil {
             let ids = own.queue.map(\.key)
             // A long queue travels in part, and the part moves along with the track.
             if ids != sharedQueue || (own.index != sharedIndex && ids.count > ConnectProtocol.window) {
@@ -1112,15 +1320,20 @@ final class DeviceCenter {
     }
 
     private func shareSoon() {
-        guard shareTimer == nil, me != nil else { return }
+        guard shareTimer == nil, !rooms.isEmpty else { return }
         shareTimer = after(0.15) { [weak self] in
             self?.shareTimer = nil
             self?.shareState(always: false)
         }
     }
 
+    /** `song` as a device on `visit` hears of it, or one of the person's own. */
+    private func ref(_ song: Song, karousel: Bool = false, for visit: Visit?) -> SongRef {
+        visit?.music.ref(song, karousel: karousel) ?? SongRef(song, karousel: karousel)
+    }
+
     /** What this device itself is doing. As a remote control, its own music is paused and out of sight. */
-    private func stateMessage() -> ConnectMessage {
+    private func stateMessage(for visit: Visit?) -> ConnectMessage {
         let own = graph.player.ownState
         var message = ConnectMessage("state")
         if own.current == nil {
@@ -1134,19 +1347,20 @@ final class DeviceCenter {
         message.total = own.queue.count
         message.pos = Double(max(0, graph.player.ownPositionMs))
         message.dur = Double(max(0, own.durationMs))
-        message.vol = graph.player.volume.rounded()
+        message.vol = graph.volume.percent.rounded()
         message.shuffle = own.shuffle
         message.karousel = own.karousel
         message.repeats = own.repeatMode.rawValue
         message.src = graph.player.source
-        message.song = own.current.map { SongRef($0) }
+        message.song = own.current.map { ref($0, for: visit) }
         return message
     }
 
-    /** Tells the others what is playing here, when that changed or `always`. */
-    private func shareState(always: Bool, to connection: String? = nil) {
-        guard me != nil else { return }
-        let state = stateMessage()
+    /** Tells the others what is playing here, when that changed or `always`: everyone, one room, or one device in it. */
+    private func shareState(always: Bool, to connection: String? = nil, as seat: Seat? = nil) {
+        let audience = seat.map { [$0] } ?? rooms
+        if audience.isEmpty { return }
+        let state = stateMessage(for: nil)
         let pos = state.pos ?? 0
         var signature = state
         signature.pos = nil
@@ -1156,24 +1370,27 @@ final class DeviceCenter {
             let expected = shared.pos + (state.p == "playing" ? Self.now() - shared.at : 0)
             if signature == shared.signature && abs(expected - pos) < 1_500 { return }
         }
-        if connection == nil { shared = (signature, pos, Self.now()) }
-        say(state, to: connection)
+        if connection == nil && seat == nil { shared = (signature, pos, Self.now()) }
+        for one in audience { say(one.visit == nil ? state : stateMessage(for: one.visit), to: connection, as: one) }
     }
 
-    private func shareQueue(to connection: String? = nil) {
+    /** The queue, for one device that asked or for everyone who shows it. */
+    private func shareQueue(to connection: String? = nil, as seat: Seat? = nil) {
         let own = graph.player.ownState
         let part = ConnectProtocol.windowOf(total: own.queue.count, index: own.index)
-        var message = ConnectMessage("queue")
-        message.from = part.lowerBound
-        message.total = own.queue.count
-        message.i = own.index
-        message.songs = own.queue[part].map { SongRef($0.song, karousel: $0.karousel) }
-        if let connection {
-            say(message, to: connection)
-        } else {
+        if connection == nil {
             sharedQueue = own.queue.map(\.key)
             sharedIndex = own.index
-            for watcher in watchers { say(message, to: watcher) }
+        }
+        for one in seat.map({ [$0] }) ?? rooms {
+            let listeners = connection.map { [$0] } ?? one.watchers
+            if listeners.isEmpty { continue }
+            var message = ConnectMessage("queue")
+            message.from = part.lowerBound
+            message.total = own.queue.count
+            message.i = own.index
+            message.songs = own.queue[part].map { ref($0.song, karousel: $0.karousel, for: one.visit) }
+            for listener in listeners { say(message, to: listener, as: one) }
         }
     }
 
@@ -1185,7 +1402,7 @@ final class DeviceCenter {
             done.ok = result.ok
             if result.missing > 0 { done.missing = result.missing }
             done.why = result.why
-            say(done, to: from.connection)
+            say(done, to: from)
             shareSoon()
         }
         // Two devices can't be each other's remote control: this one plays now.
@@ -1206,16 +1423,21 @@ final class DeviceCenter {
         case "seek":
             player.seekTo(Int64(max(0, command.pos ?? 0)))
         case "volume":
-            player.setVolume(command.vol ?? 100)
+            graph.volume.set(command.vol ?? 100)
         case "shuffle":
             player.cycleShuffle()
         case "repeat":
             player.cycleRepeat()
         case "clear":
             player.clearUpcoming()
+        case "give":
+            // It wants to hear there what plays here: the same as picking it from here.
+            finish(OrderResult(ok: true))
+            playOn(from.id)
+            return
         case "jump", "remove", "move":
             guard let index = command.i, let id = command.id,
-                  let place = ConnectProtocol.place(of: id, near: index, in: own.queue.map(\.song.id))
+                  let place = ConnectProtocol.place(of: id, near: index, in: own.queue.map { Visiting.wireId($0.song, from.visit) })
             else { break }
             if command.order == "jump" {
                 player.jumpTo(place)
@@ -1237,7 +1459,7 @@ final class DeviceCenter {
     /** Songs from another device: into the queue, played, or taken over as they are. */
     private func take(_ command: ConnectMessage, _ from: LinkedDevice) async -> OrderResult {
         let refs = command.songs ?? []
-        let all = await songs(for: refs, sameLibrary: from.sameLibrary)
+        let all = await songs(for: refs, from: from, base: command.b)
         let songs = all.compactMap { $0 }
         let missing = all.count - songs.count
         guard !songs.isEmpty else { return OrderResult(missing: missing, why: "missing") }
@@ -1250,6 +1472,10 @@ final class DeviceCenter {
         let asked = min(max(0, command.i ?? 0), all.count - 1)
         let index = min(all[..<asked].compactMap { $0 }.count, songs.count - 1)
         let play = command.order == "start" || command.play == true
+        // Somebody else's music: make sure it gets here before anything stops.
+        if songs[index].kultrVisit != nil, !songs[index].isRadio {
+            guard let visit = visits[from.visit], await visit.music.reach(songs[index]) else { return OrderResult(missing: missing, why: "unreachable") }
+        }
         if command.order == "start" {
             player.play(songs, startIndex: index, shuffle: player.ownState.shuffle)
             player.source = command.src ?? ""
@@ -1270,12 +1496,37 @@ final class DeviceCenter {
         return OrderResult(ok: sounds, missing: missing, why: sounds ? nil : "failed")
     }
 
-    /** The songs in this library; nil for the ones it doesn't have. */
-    private func songs(for refs: [SongRef], sameLibrary: Bool) async -> [Song?] {
+    /**
+     * The songs in this library; nil for the ones it doesn't have. On a visit
+     * the songs are the other device's and play from there, but for those it
+     * got from here in the first place.
+     */
+    private func songs(for refs: [SongRef], from: LinkedDevice, base: String? = nil) async -> [Song?] {
         let library = graph.library
-        let have = await library.songsByIds(refs.map(\.id))
+        let wanted = from.visit == nil ? refs : refs.filter { $0.v == true }
+        let have = wanted.isEmpty ? [] : await library.songsByIds(wanted.map(\.id))
         let byId = Dictionary(have.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return await ConnectProtocol.findSongs(refs, sameLibrary: sameLibrary, byId: byId) { await library.allSongs() }
+        guard let visit = from.visit else {
+            return await ConnectProtocol.findSongs(refs, sameLibrary: from.sameLibrary, byId: byId) { await library.allSongs() }
+        }
+        var covers: [String: String] = [:]
+        return refs.map { ref in
+            if ref.v == true { return byId[ref.id] ?? visits[visit]?.music.offeredSong(ref.id) }
+            // A third device's: only the one it is on has a way to it.
+            if Visiting.isVisiting(ref.id) { return nil }
+            var cover = ref.id
+            if let album = ref.ai {
+                cover = covers[album] ?? ref.id
+                covers[album] = cover
+            }
+            return ref.visitor(visit, base: base, cover: cover)
+        }
+    }
+
+    /** Songs as they travel to `device`, on a visit with addresses it can play them from. */
+    private func packed(_ songs: [(song: Song, karousel: Bool)], for device: LinkedDevice) async -> Packed {
+        if let visit = visits[device.visit] { return await visit.music.pack(songs) }
+        return Packed(refs: songs.map { SongRef($0.song, karousel: $0.karousel) })
     }
 
     // ------------------------------------------ being the remote control --
@@ -1293,17 +1544,19 @@ final class DeviceCenter {
             var message = what
             message.to = device.session
             message.c = c
-            say(message, to: device.connection)
+            say(message, to: device)
         }
     }
 
     /** Tells the controlled device to do something, and the person when it couldn't. */
-    private func tell(_ what: ConnectMessage) {
-        guard let device = controlled, phase == .ready else {
+    private func tell(_ what: ConnectMessage) { tell { _ in what } }
+
+    private func tell(_ what: @escaping (LinkedDevice) async -> ConnectMessage) {
+        guard let device = controlled, seat(with: device)?.line.isOpen == true else {
             graph.messages.show("\(controlledName ?? "That device") can't be reached right now.", .warning)
             return
         }
-        Task { _ = report(device, await order(device, what)) }
+        Task { _ = report(device, await order(device, await what(device))) }
     }
 
     @discardableResult
@@ -1315,6 +1568,11 @@ final class DeviceCenter {
         switch result.why {
         case "blocked": graph.messages.show("\(device.name) has to be clicked once before it may play. Then try again.", .warning, long: true)
         case "missing": graph.messages.show("\(device.name) doesn't have this music.", .warning)
+        case "unreachable":
+            graph.messages.show(
+                "The music can't get to \(device.name): your server can't be reached from there, and the two devices found no direct way to each other. It may work when one of them is on another network.",
+                .warning, long: true
+            )
         default: graph.messages.show("\(device.name) didn't answer.", .warning)
         }
         return false
@@ -1344,7 +1602,7 @@ final class DeviceCenter {
         let mine = queueCount
         Task {
             let refs = message.songs ?? []
-            let found = await songs(for: refs, sameLibrary: device.sameLibrary)
+            let found = await songs(for: refs, from: device)
             // Another one may have come in the meantime.
             guard mine == queueCount, controlling == device.id else { return }
             shown = zip(refs, found).map { ref, song in
@@ -1390,13 +1648,16 @@ final class DeviceCenter {
         let player = graph.player
         let screen = player.state
         if let before = controlled, controlling != device.id { watch(before, false) }
-        if controlling == nil { shown = screen.queue.map { Shown(song: $0.song, id: $0.song.id, karousel: $0.karousel, here: true) } }
         if let first {
+            shown = screen.queue.map { Shown(song: $0.song, id: Visiting.wireId($0.song, device.visit), karousel: $0.karousel, here: true) }
             shownFrom = first
             shownIndex = screen.index
         } else {
             let song = device.state?.song
-            shown = song.map { [Shown(song: device.sameLibrary ? $0.song : $0.stranger, id: $0.id, karousel: false, here: device.sameLibrary)] } ?? []
+            shown = song.map {
+                if let visit = device.visit, $0.v != true { return [Shown(song: $0.visitor(visit, base: nil), id: $0.id, karousel: false, here: true)] }
+                return [Shown(song: device.sameLibrary ? $0.song : $0.stranger, id: $0.id, karousel: false, here: device.sameLibrary)]
+            } ?? []
             shownFrom = device.state?.i ?? 0
             shownIndex = song == nil ? -1 : 0
         }
@@ -1442,8 +1703,9 @@ final class DeviceCenter {
         let index = max(0, screen.index) - part.lowerBound
         busy = id
         Task {
+            let songs = await packed(screen.queue[part].map { ($0.song, $0.karousel) }, for: device)
             let result = await order(device, .load(
-                screen.queue[part].map { SongRef($0.song, karousel: $0.karousel) },
+                songs,
                 index: index,
                 positionMs: player.positionMs(),
                 play: playing,
@@ -1462,6 +1724,17 @@ final class DeviceCenter {
         guard controlling != nil else { return }
         let queue = shown
         let at = shownIndex
+        if let there = controlled, let visit = there.visit, queue.indices.contains(at), queue[at].song.kultrVisit?.visit == visit {
+            // Its music, not ours: it has to send it over, as if it had picked this device.
+            if busy != nil { return }
+            busy = deviceId
+            Task {
+                let result = await order(there, .order("give"))
+                busy = nil
+                report(there, result)
+            }
+            return
+        }
         let songs = queue.filter(\.here)
         if !queue.isEmpty && songs.isEmpty {
             graph.messages.show("This music isn't on this iPhone, so it plays on over there.", .warning)
@@ -1480,10 +1753,10 @@ final class DeviceCenter {
         graph.player.takeOver(songs.map(\.song), karousel: songs.map(\.karousel), index: index, positionMs: position, play: playing, source: source, repeats: repeats)
     }
 
-    /** The volume slider: the controlled device's, or Kultr's own here. */
+    /** The volume slider: the controlled device's, or this iPhone's. */
     func setVolumeShown(_ percent: Double) {
         guard controlling != nil else {
-            graph.player.setVolume(percent)
+            graph.volume.set(percent)
             return
         }
         volume = percent
@@ -1566,10 +1839,10 @@ extension DeviceCenter: RemotePlayer {
 
     func start(_ songs: [Song], index: Int, source: String) {
         let part = ConnectProtocol.windowOf(total: songs.count, index: index)
-        tell(.start(songs[part].map { SongRef($0) }, index: index - part.lowerBound, source: source))
+        tell { device in .start(await self.packed(songs[part].map { ($0, false) }, for: device), index: index - part.lowerBound, source: source) }
     }
 
     func add(_ songs: [Song], next: Bool) {
-        tell(.add(songs.prefix(ConnectProtocol.window).map { SongRef($0) }, next: next))
+        tell { device in .add(await self.packed(songs.prefix(ConnectProtocol.window).map { ($0, false) }, for: device), next: next) }
     }
 }

@@ -370,7 +370,7 @@ final class LibraryRepository {
      * songs go up 200 at a time, so no request gets too long.
      */
     func fillPlaylist(_ id: String?, name: String, _ songs: [Song]) async -> (id: String?, error: String?) {
-        let ids = Array(songs.filter { !$0.isRadio }.map(\.id).prefix(5000))
+        let ids = Array(songs.filter { !$0.isForeign }.map(\.id).prefix(5000))
         var playlistId = id
         let error = await attempt {
             if local {

@@ -104,7 +104,7 @@ private final class ListeningTracker {
     }
 
     func advance(_ deltaMs: Int64, durationMs: Int64, positionMs: Int64) {
-        guard let current = song, !scrobbled, !current.isRadio else { return }
+        guard let current = song, !scrobbled, !current.isForeign else { return }
         // Listening is how far the track moved, not how often this ran: a
         // late or throttled tick (in the background, with the phone locked)
         // still counts in full. A jump the clock cannot account for is a seek.
@@ -275,13 +275,17 @@ final class PlayerController: EngineHost {
         }
         // Keep the saved queue a sensible size around the current track.
         let from = max(0, engine.index - 100)
-        let kept = Array(queue.dropFirst(from).prefix(500))
+        // Somebody else's songs are gone with the visit they came on.
+        let kept = Array(queue.dropFirst(from).prefix(500)).filter { $0.song.kultrVisit == nil }
+        if kept.isEmpty { return }
+        let current = engine.currentItem
+        let at = kept.firstIndex { $0.uid == current?.uid }
         SessionStore.save(
             SavedSession(
                 profileId: profile.id,
                 songs: kept.map { $0.song },
-                index: engine.index - from,
-                positionMs: engine.positionMs,
+                index: at ?? 0,
+                positionMs: at == nil ? 0 : engine.positionMs,
                 karousel: kept.indices.filter { kept[$0].karousel }
             )
         )
@@ -411,6 +415,20 @@ final class PlayerController: EngineHost {
         guard play else { return }
         engine.prepare()
         setPlaying(true)
+    }
+
+    /** Takes the songs of `visit` out of the queue: it is over, and so is what plays of it. */
+    func dropVisit(_ visit: String) {
+        guard engine.queue.contains(where: { $0.song.kultrVisit?.visit == visit }) else { return }
+        if engine.currentItem?.song.kultrVisit?.visit == visit { setPlaying(false) }
+        // The later ones first, so nothing else begins in between.
+        var end = engine.queue.count
+        while end > 0 {
+            var start = end
+            while start > 0, engine.queue[start - 1].song.kultrVisit?.visit == visit { start -= 1 }
+            if start < end { engine.removeRange(start, end) }
+            end = start - 1
+        }
     }
 
     /** Waits until music that was just started is heard. False when it isn't after a while. */
@@ -1046,6 +1064,7 @@ final class PlayerController: EngineHost {
     }
 
     private func activateSession() {
+        graph.awake.stop()
         try? AVAudioSession.sharedInstance().setActive(true)
     }
 
@@ -1167,7 +1186,7 @@ final class PlayerController: EngineHost {
 
     /** Like from CarPlay, Apple Watch or Siri: the song playing, or take the like back. */
     private func toggleLikeFromRemote() {
-        guard let song = state.current, !song.isRadio else { return }
+        guard let song = state.current, !song.isForeign else { return }
         graph.actions.setFavourite(song, !graph.ui.isStarred(song))
         updateNowPlaying()
     }
@@ -1186,7 +1205,7 @@ final class PlayerController: EngineHost {
     /** What iOS shows for like, shuffle and repeat, kept in step with the player. */
     private func updateRemoteModes(_ song: Song) {
         let center = MPRemoteCommandCenter.shared()
-        center.likeCommand.isEnabled = !song.isRadio
+        center.likeCommand.isEnabled = !song.isForeign
         center.likeCommand.isActive = graph.ui.isStarred(song)
         center.changeShuffleModeCommand.currentShuffleType = engine.shuffle ? .items : .off
         switch engine.repeatMode {

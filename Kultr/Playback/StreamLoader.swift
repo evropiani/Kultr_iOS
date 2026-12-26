@@ -98,7 +98,7 @@ func audioTypeIdentifier(suffix: String?, mimeType: String?) -> String {
  * the download (a seek, or a peek at the end of the file) get a ranged fetch
  * of their own. When the whole file has arrived it goes into [StreamCache].
  */
-final class StreamingResource: NSObject, AVAssetResourceLoaderDelegate, URLSessionDataDelegate, @unchecked Sendable {
+final class StreamingResource: NSObject, AudioResource, AVAssetResourceLoaderDelegate, URLSessionDataDelegate, @unchecked Sendable {
     static let scheme = "kultr-stream"
 
     let asset: AVURLAsset
@@ -426,6 +426,93 @@ final class StreamingResource: NSObject, AVAssetResourceLoaderDelegate, URLSessi
         queue.async { [self] in
             guard !invalidated else { return }
             if let cachedFile { handler(cachedFile) } else { onCached.append(handler) }
+        }
+    }
+}
+
+/**
+ * A song that comes straight from somebody else's device, for AVPlayer: what
+ * it asks for is read from the file the song is arriving in.
+ */
+final class VisitorResource: NSObject, AudioResource, AVAssetResourceLoaderDelegate, @unchecked Sendable {
+    let asset: AVURLAsset
+    private let song: IncomingSong
+    private let size: Int64
+    private let contentType: String
+    private let queue = DispatchQueue(label: "kultr.visitor")
+    private var reading: [ObjectIdentifier: Task<Void, Never>] = [:]
+    private var invalidated = false
+
+    /** `song` has said its size and what it is by now. */
+    init(_ song: IncomingSong, size: Int64, suffix: String?) {
+        self.song = song
+        self.size = size
+        contentType = audioTypeIdentifier(suffix: Self.kind(song.type) ?? suffix, mimeType: nil)
+        asset = AVURLAsset(url: URL(string: "kultr-visitor://song/\(UUID().uuidString)")!)
+        super.init()
+        asset.resourceLoader.setDelegate(self, queue: queue)
+    }
+
+    /** `audio/mpeg`, or `audio/` and the file's ending. */
+    private static func kind(_ type: String?) -> String? {
+        guard let name = type?.lowercased().split(separator: "/").last.map(String.init) else { return nil }
+        switch name.hasPrefix("x-") ? String(name.dropFirst(2)) : name {
+        case "mpeg", "mp3": return "mp3"
+        case "mp4", "m4a", "m4b", "alac": return "m4a"
+        case "aac": return "aac"
+        case "flac": return "flac"
+        case "wav", "wave", "vnd.wave": return "wav"
+        case "aif", "aiff": return "aiff"
+        default: return nil
+        }
+    }
+
+    func resourceLoader(_ resourceLoader: AVAssetResourceLoader, shouldWaitForLoadingOfRequestedResource request: AVAssetResourceLoadingRequest) -> Bool {
+        if invalidated { return false }
+        if let info = request.contentInformationRequest {
+            info.contentType = contentType
+            info.contentLength = size
+            info.isByteRangeAccessSupported = true
+        }
+        guard let data = request.dataRequest else {
+            request.finishLoading()
+            return true
+        }
+        let end = data.requestsAllDataToEndOfResource ? size : min(size, data.requestedOffset + Int64(data.requestedLength))
+        let begin = data.currentOffset
+        reading[ObjectIdentifier(request)] = Task { [song, queue, weak self] in
+            var at = begin
+            do {
+                while at < end {
+                    let piece = try await song.read(from: at, count: Int(min(end - at, 128 * 1024)))
+                    if piece.isEmpty || Task.isCancelled { break }
+                    at += Int64(piece.count)
+                    queue.sync { if !request.isCancelled { data.respond(with: piece) } }
+                }
+                queue.async { self?.done(request, nil) }
+            } catch {
+                queue.async { self?.done(request, error) }
+            }
+        }
+        return true
+    }
+
+    private func done(_ request: AVAssetResourceLoadingRequest, _ error: Error?) {
+        reading[ObjectIdentifier(request)] = nil
+        if request.isCancelled || request.isFinished { return }
+        if let error { request.finishLoading(with: error) } else { request.finishLoading() }
+    }
+
+    func resourceLoader(_ resourceLoader: AVAssetResourceLoader, didCancel request: AVAssetResourceLoadingRequest) {
+        reading.removeValue(forKey: ObjectIdentifier(request))?.cancel()
+    }
+
+    /** The song itself stays with its visit, for hearing it again. */
+    func invalidate() {
+        queue.async { [self] in
+            invalidated = true
+            for task in reading.values { task.cancel() }
+            reading = [:]
         }
     }
 }

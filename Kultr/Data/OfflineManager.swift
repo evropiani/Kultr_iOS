@@ -150,7 +150,7 @@ final class OfflineManager {
 
     /** How many of [songs] are not downloaded yet — used to label buttons. */
     func missing(_ songs: [Song]) -> Int {
-        songs.filter { !$0.isRadio && !downloadedIds.contains($0.id) }.count
+        songs.filter { !$0.isForeign && !downloadedIds.contains($0.id) }.count
     }
 
     // -------------------------------------------------------------- requests --
@@ -159,7 +159,7 @@ final class OfflineManager {
         guard let db = graph.library.db, let directory else { return }
         var seen = Set<String>()
         // Radio is live, and music on the phone is there already.
-        let wanted = songs.filter { !$0.isRadio && !LocalLibrary.isLocal($0) && seen.insert($0.id).inserted }
+        let wanted = songs.filter { !$0.isForeign && !LocalLibrary.isLocal($0) && seen.insert($0.id).inserted }
         let ids = wanted.map { $0.id }
         let pending: [Song] = await Task.detached(priority: .userInitiated) {
             let rows = Dictionary(db.downloads(ids).map { ($0.songId, $0) }, uniquingKeysWith: { a, _ in a })

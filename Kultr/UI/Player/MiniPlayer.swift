@@ -125,7 +125,7 @@ struct MiniPlayerContent: View {
             .padding(.trailing, 8)
             .frame(maxHeight: .infinity)
             .overlay(alignment: .bottom) {
-                if !compact && !song.isRadio {
+                if !compact && !song.isForeign {
                     PositionReader(interval: 0.5) { position in
                         let fraction = state.durationMs > 0 ? min(1, max(0, Double(position) / Double(state.durationMs))) : 0
                         GeometryReader { proxy in

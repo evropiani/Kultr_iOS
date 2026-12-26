@@ -63,7 +63,7 @@ func planSet<R: RandomNumberGenerator>(
     var elapsed = 0.0
     var previous: (Song, TrackAnalysis)?
     var out: [PlannedTrack] = []
-    let usable = candidates.filter { $0.1.duration >= 60 && !$0.0.isRadio }
+    let usable = candidates.filter { $0.1.duration >= 60 && !$0.0.isForeign }
     while elapsed < total && out.count < 300 {
         let target = curve.value(at: elapsed / total)
         var best: (Song, TrackAnalysis)?

@@ -139,7 +139,7 @@ struct DownloadToolbarButton: View {
     var body: some View {
         let graph = AppGraph.shared
         let downloaded = graph.offline.downloadedIds
-        let missing = songs.filter { !$0.isRadio && !downloaded.contains($0.id) }.count
+        let missing = songs.filter { !$0.isForeign && !downloaded.contains($0.id) }.count
         // Music on the phone is there already.
         if !songs.isEmpty && !graph.isLocal {
             if missing == 0 {

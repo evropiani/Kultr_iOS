@@ -49,7 +49,7 @@ final class KarouselMusic: KarouselSources {
     }
 
     private func playable(_ song: Song) -> Bool {
-        !song.isRadio && (graph.isLocal || online || graph.offline.downloadedIds.contains(song.id))
+        !song.isForeign && (graph.isLocal || online || graph.offline.downloadedIds.contains(song.id))
     }
 
     /**

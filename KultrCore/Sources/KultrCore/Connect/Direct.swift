@@ -115,8 +115,8 @@ private let highWater = 1024 * 1024
 /** The end that hears the music: asks for songs, and connects when it has to. Everything happens on `queue`. */
 final class Taker: @unchecked Sendable {
     struct Request {
-        /** The file's size, or nil and why there is none. */
-        var head: (_ size: Int64?, _ why: String?) -> Void
+        /** The file's size and what kind it is, or nil and why there is none. */
+        var head: (_ size: Int64?, _ type: String?, _ why: String?) -> Void
         var piece: (Data) -> Void
         var end: (_ whole: Bool) -> Void
     }
@@ -210,9 +210,9 @@ final class Taker: @unchecked Sendable {
         if answer.end == true {
             request.end(true)
         } else if answer.ok == true {
-            request.head(answer.size, nil)
+            request.head(answer.size, answer.type, nil)
         } else {
-            request.head(nil, answer.why ?? "failed")
+            request.head(nil, nil, answer.why ?? "failed")
         }
     }
 
@@ -388,6 +388,8 @@ final class IncomingSong: @unchecked Sendable {
     private static let largest: Int64 = 1024 * 1024 * 1024
 
     let id: String
+    /** What kind of file it is, as the other device says; known once `open` has answered. */
+    private(set) var type: String?
     private let taker: Taker
     private let formats: [String]
     private let path: URL
@@ -530,10 +532,11 @@ final class IncomingSong: @unchecked Sendable {
 
     private func request(_ mine: Fetch, _ from: Int64) -> Taker.Request {
         Taker.Request(
-            head: { [weak self] size, why in
+            head: { [weak self] size, type, why in
                 guard let self, self.job === mine else { return }
                 guard let size, size > 0, size <= Self.largest else { return self.fail(why ?? "failed") }
                 if self.size == 0 {
+                    self.type = type
                     self.begin(size)
                 } else if self.size != size {
                     // Not the file it was a moment ago.

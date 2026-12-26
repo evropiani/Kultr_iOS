@@ -19,13 +19,13 @@ struct AutoQueue {
         var order: [String] = []
         var pool: [String: Song] = [:]
         func add(_ songs: [Song]) {
-            for song in songs where !exclude.contains(song.id) && !song.isRadio && pool[song.id] == nil {
+            for song in songs where !exclude.contains(song.id) && !song.isForeign && pool[song.id] == nil {
                 pool[song.id] = song
                 order.append(song.id)
             }
         }
         let library = graph.library
-        if !seed.isRadio { add(await library.similarSongs(seed.id, count: 60)) }
+        if !seed.isForeign { add(await library.similarSongs(seed.id, count: 60)) }
         if pool.count < count * 3, let artistId = seed.artistId {
             add(Array(await library.songsOfArtistNow(artistId).shuffled().prefix(80)))
         }

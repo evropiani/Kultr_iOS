@@ -11,6 +11,13 @@ enum DeckSource {
     case stream(StreamingResource, direct: URL)
     /** Streamed straight by AVPlayer, no cache. */
     case direct(URL)
+    /** Somebody else's song: from its address, or straight from their device. Which one is known only once it was tried. */
+    case visitor(VisitorSong)
+}
+
+/** What feeds an item that AVPlayer doesn't load by itself. */
+protocol AudioResource: AnyObject {
+    func invalidate()
 }
 
 /**
@@ -29,6 +36,9 @@ final class DeckSources {
         let song = item.song
         if let station = song.kultrStreamUrl {
             return URL(string: station).map { .radio($0) }
+        }
+        if song.kultrVisit != nil {
+            return graph.devices.visitorSong(song).map { .visitor($0) }
         }
         // Music on the phone plays straight from its file.
         if LocalLibrary.isLocal(song) {
@@ -74,7 +84,7 @@ final class AVDeck: NSObject, Deck {
     private var following: QueueItem?
     private var currentPlayerItem: AVPlayerItem?
     private var followingPlayerItem: AVPlayerItem?
-    private var resources: [ObjectIdentifier: StreamingResource] = [:]
+    private var resources: [ObjectIdentifier: AudioResource] = [:]
     private var itemObservers: [ObjectIdentifier: NSKeyValueObservation] = [:]
     private var playerObservers: [NSKeyValueObservation] = []
 
@@ -287,7 +297,7 @@ final class AVDeck: NSObject, Deck {
         player.pause()
         applyLevel()
         guard let source = sources.source(for: item) else {
-            fail("Sign in to a server to play this.")
+            fail(item.song.kultrVisit == nil ? "Sign in to a server to play this." : VisitorSong.ended)
             return
         }
         measuredMs = [:]
@@ -313,7 +323,7 @@ final class AVDeck: NSObject, Deck {
             streaming.whenCached { [weak self] url in
                 Task { @MainActor in self?.measure(url, mime: mime, for: uid) }
             }
-        case .radio, .direct:
+        case .radio, .direct, .visitor:
             break
         }
     }
@@ -352,23 +362,25 @@ final class AVDeck: NSObject, Deck {
     private func prepare(_ source: DeckSource, for queued: QueueItem, token expected: Int) {
         Task { [weak self] in
             guard let self else { return }
-            let built = await self.makePlayerItem(source)
+            var built: (AVPlayerItem, AudioResource?)?
+            var trouble: Error?
+            do { built = try await self.makePlayerItem(source) } catch { trouble = error }
             guard self.token == expected, self.item?.uid == queued.uid else {
                 built?.1?.invalidate()
                 return
             }
             guard let built else {
-                self.sourceFailed(nil)
+                self.sourceFailed(trouble)
                 return
             }
             self.install(built.0, resource: built.1)
         }
     }
 
-    /** Build an item for [source], with the tap on its audio track where one can go. */
-    private func makePlayerItem(_ source: DeckSource) async -> (AVPlayerItem, StreamingResource?)? {
+    /** Build an item for [source], with the tap on its audio track where one can go. Throws only what the person should read. */
+    private func makePlayerItem(_ source: DeckSource) async throws -> (AVPlayerItem, AudioResource?)? {
         let asset: AVURLAsset
-        var resource: StreamingResource?
+        var resource: AudioResource?
         switch source {
         case .radio(let url):
             let item = AVPlayerItem(url: url)
@@ -390,6 +402,22 @@ final class AVDeck: NSObject, Deck {
             resource = streaming
         case .direct(let url):
             asset = AVURLAsset(url: url)
+        case .visitor(let visitor):
+            if let url = await visitor.address() {
+                let type = audioTypeIdentifier(suffix: visitor.song.suffix, mimeType: nil)
+                let streaming = StreamingResource(remoteURL: url, contentType: type, cacheTarget: nil, userAgent: "Kultr-iOS/\(appVersion)")
+                asset = streaming.asset
+                resource = streaming
+            } else {
+                do {
+                    guard let song = visitor.incoming else { return nil }
+                    let coming = VisitorResource(song, size: try await song.open(), suffix: visitor.song.suffix)
+                    asset = coming.asset
+                    resource = coming
+                } catch {
+                    throw NetworkError(message: visitor.explain(error))
+                }
+            }
         }
         guard let tracks = try? await asset.loadTracks(withMediaType: .audio), let track = tracks.first else {
             resource?.invalidate()
@@ -401,7 +429,7 @@ final class AVDeck: NSObject, Deck {
         return (playerItem, resource)
     }
 
-    private func install(_ playerItem: AVPlayerItem, resource: StreamingResource?) {
+    private func install(_ playerItem: AVPlayerItem, resource: AudioResource?) {
         currentPlayerItem = playerItem
         if let resource { resources[ObjectIdentifier(playerItem)] = resource }
         observe(playerItem)
@@ -452,19 +480,28 @@ final class AVDeck: NSObject, Deck {
     /** A source did not work; the cached stream falls back to a plain one once. */
     private func sourceFailed(_ error: Error?) {
         guard let queued = item else { return }
+        if !triedDirect, queued.song.kultrVisit != nil, let source = sources.source(for: queued), case .visitor(let visitor) = source, visitor.addressFailed() {
+            PlaybackLog.note("\(name): the address stopped working (\(Self.code(error))); trying the device itself")
+            again(source, for: queued)
+            return
+        }
         if !triedDirect, !isRadio, let direct = sources.source(for: queued, direct: true), case .direct = direct {
             let hadCache = currentPlayerItem.map { resources[ObjectIdentifier($0)] != nil } ?? true
             if hadCache {
                 PlaybackLog.note("\(name): the stream stopped (\(Self.code(error))); trying again without the cache")
-                triedDirect = true
-                let position = currentPlayerItem.map { _ in positionMs } ?? startMs
-                teardown()
-                pendingSeekMs = position > 0 ? position : nil
-                prepare(direct, for: queued, token: token)
+                again(direct, for: queued)
                 return
             }
         }
         fail(describe(error))
+    }
+
+    private func again(_ source: DeckSource, for queued: QueueItem) {
+        triedDirect = true
+        let position = currentPlayerItem.map { _ in positionMs } ?? startMs
+        teardown()
+        pendingSeekMs = position > 0 ? position : nil
+        prepare(source, for: queued, token: token)
     }
 
     private func fail(_ message: String) {
@@ -476,6 +513,10 @@ final class AVDeck: NSObject, Deck {
 
     private func describe(_ error: Error?) -> String {
         let title = item?.song.title ?? "this track"
+        if let item, item.song.kultrVisit != nil, !(error is NetworkError) {
+            guard case .visitor(let visitor) = sources.source(for: item) else { return VisitorSong.ended }
+            return visitor.explain(SongTrouble(why: "failed"))
+        }
         if let error = error as? URLError {
             switch error.code {
             case .notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotConnectToHost:
@@ -572,7 +613,7 @@ final class AVDeck: NSObject, Deck {
         let expected = token
         Task { [weak self] in
             guard let self else { return }
-            let built = await self.makePlayerItem(source)
+            let built = try? await self.makePlayerItem(source)
             guard self.token == expected, self.following?.uid == next.uid, let built,
                   let current = self.currentPlayerItem, self.player.items().contains(current)
             else {
@@ -654,7 +695,7 @@ final class AVDeck: NSObject, Deck {
             MainActor.assumeIsolated {
                 guard let object, object === self.currentPlayerItem else { return }
                 PlaybackLog.note("\(self.name): could not play to the end (\(Self.code(error)))")
-                self.fail(self.describe(error))
+                if self.item?.song.kultrVisit != nil { self.sourceFailed(error) } else { self.fail(self.describe(error)) }
             }
         }
     }

@@ -15,6 +15,7 @@ final class AppGraph {
     let ui = AppUI()
     let local = LocalLibrary()
     let updates = UpdateChecker()
+    let awake = StayAwake()
     // Lazy only so they can be handed `self`; all of them are created in init.
     private(set) lazy var library = LibraryRepository(graph: self)
     private(set) lazy var scrobbles = Scrobbles(graph: self)
@@ -27,9 +28,10 @@ final class AppGraph {
     private(set) lazy var crates = CrateLibrary(graph: self)
     private(set) lazy var editing = EditingCenter(graph: self)
     private(set) lazy var devices = DeviceCenter(graph: self)
+    private(set) lazy var volume = PhoneVolume(graph: self)
 
     private init() {
-        _ = (library, scrobbles, sync, offline, analysis, player, actions, stations, crates, editing, devices)
+        _ = (library, scrobbles, sync, offline, analysis, player, actions, stations, crates, editing, devices, volume)
 
         library.activate(auth.active?.id)
         auth.observeActive { [unowned self] profile in
@@ -44,6 +46,7 @@ final class AppGraph {
         sync.onAppStart()
         editing.start()
         devices.start()
+        volume.start()
     }
 
     /** Close and delete everything stored for a server that has been forgotten. */

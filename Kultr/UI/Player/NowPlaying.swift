@@ -152,7 +152,7 @@ struct NowPlayingScreen: View {
                     countDown: settings.timeRemaining,
                     onToggleCountDown: { graph.settings.update { $0.timeRemaining.toggle() } },
                     reduceMotion: settings.reduceMotion,
-                    songId: current.isRadio ? nil : current.id
+                    songId: current.isForeign ? nil : current.id
                 )
         }
     }
@@ -188,7 +188,7 @@ private struct PlayerTopBar: View {
                 if !controlling {
                     Button { graph.ui.sleepTimer = true } label: { Label("Sleep timer…", systemImage: "moon.fill") }
                 }
-                if !song.isRadio {
+                if !song.isForeign {
                     Button { graph.actions.addToPlaylist([song]) } label: { Label("Add to playlist…", systemImage: "text.badge.plus") }
                     Button { graph.actions.rate(song) } label: { Label("Rate…", systemImage: "star.fill") }
                     if graph.editing.canEdit(song) {
@@ -400,7 +400,7 @@ private struct Transport: View {
             }
             .padding(.top, 4)
             HStack {
-                if !song.isRadio {
+                if !song.isForeign {
                     let starred = graph.ui.isStarred(song)
                     IconButton(
                         icon: starred ? "heart.fill" : "heart",
@@ -510,8 +510,8 @@ private struct QueueList: View {
 
     var body: some View {
         let upNext = state.upNext
-        let all = state.queue.map(\.song).filter { !$0.isRadio }
-        let played = state.index >= 0 ? state.queue.prefix(state.index + 1).map(\.song).filter { !$0.isRadio } : []
+        let all = state.queue.map(\.song).filter { !$0.isForeign }
+        let played = state.index >= 0 ? state.queue.prefix(state.index + 1).map(\.song).filter { !$0.isForeign } : []
         LazyVStack(spacing: 0) {
             HStack {
                 Text(upNext.isEmpty ? "Nothing queued after this track." : "\(upNext.count) up next")
@@ -570,7 +570,7 @@ private struct QueueList: View {
                 ForEach(upNext[firstKarousel...]) { entry in
                     QueueRow(index: entry.index, song: entry.song, size: state.queue.count, currentIndex: state.index)
                 }
-            } else if station == nil && state.karousel && state.current?.isRadio != true {
+            } else if station == nil && state.karousel && state.current?.isForeign != true {
                 KarouselHeading(text: "On: when the queue runs out, music like it keeps playing.")
             }
         }

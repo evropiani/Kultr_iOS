@@ -54,7 +54,7 @@ final class EditingCenter {
 
     /** Whether the Edit entries show for [song]: music on the phone, or any song for a server admin. */
     func canEdit(_ song: Song) -> Bool {
-        if song.isRadio { return false }
+        if song.isForeign { return false }
         let ext = (song.suffix ?? URL(fileURLWithPath: song.path ?? "").pathExtension).lowercased()
         if !ext.isEmpty && !Self.editableExtensions.contains(ext) { return false }
         if LocalLibrary.isLocal(song) { return true }

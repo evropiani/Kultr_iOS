@@ -81,7 +81,7 @@ final class AnalysisManager {
 
     /** Cached analysis, or analyse now. Concurrent requests for one track share the work. */
     func getOrAnalyse(_ song: Song, force: Bool = false) async -> TrackAnalysis? {
-        if song.isRadio { return nil }
+        if song.isForeign { return nil }
         if !force, let cached = await cached(song.id) { return cached }
         if let existing = inFlight[song.id] { return await existing.value }
         let permits = self.permits
@@ -101,7 +101,7 @@ final class AnalysisManager {
     /** Warm the cache for a track that is about to play. Fire and forget. */
     func analyseAhead(_ song: Song) {
         let s = graph.settings.current
-        guard s.injektEnabled, s.injektAnalyseAhead, !song.isRadio else { return }
+        guard s.injektEnabled, s.injektAnalyseAhead, !song.isForeign else { return }
         Task { _ = await getOrAnalyse(song) }
     }
 
