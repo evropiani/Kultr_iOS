@@ -372,7 +372,7 @@ final class Visits {
             message.s = ConnectCrypto.newSession()
             var welcome: ConnectMessage?
             var line: MessengerLine?
-            func knock() {
+            @MainActor func knock() {
                 message.n += 1
                 if let sealed = try? lock.seal(message) { line?.send(sealed) }
             }
