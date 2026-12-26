@@ -114,8 +114,9 @@ struct CodeEntry: View {
             .textInputAutocapitalization(.characters)
             .autocorrectionDisabled()
             .submitLabel(.done)
-            .textFieldStyle(.roundedBorder)
             .accessibilityLabel("Code")
+            .padding(.vertical, 14)
+            .background(RoundedRectangle(cornerRadius: theme.radii.xs, style: .continuous).strokeBorder(theme.colors.edge, lineWidth: 1))
             .focused($typing)
             .disabled(knocking)
             .onSubmit { connect(code, signedIn: signedIn) }

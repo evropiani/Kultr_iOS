@@ -229,7 +229,7 @@ enum ScreenshotDriver {
     private static func picture(_ name: String) async {
         try? await Task.sleep(nanoseconds: 1_500_000_000)
         mark("connect-\(name)", "ok")
-        _ = await wait(30) { !marked("connect-\(name)") }
+        _ = await wait(90) { !marked("connect-\(name)") }
     }
 
     /** Being linked by a device that is there already (.github/e2e/host.mjs), which also tries to cheat. */

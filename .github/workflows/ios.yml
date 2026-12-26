@@ -36,7 +36,7 @@ concurrency:
 jobs:
   build:
     runs-on: ${{ inputs.runner || 'macos-15' }}
-    timeout-minutes: 75
+    timeout-minutes: 90
     env:
       LOCK: Kultr.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
     outputs:
@@ -116,7 +116,7 @@ jobs:
           grep -q "BUILD SUCCEEDED" build.log
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        if: github.ref != 'refs/heads/main'
+        if: github.ref != 'refs/heads/main' || inputs.screenshots
         with:
           repository: evropiani/Kultr
           ref: cc/project-thread-snakb8
@@ -227,22 +227,13 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Demo library scripts
-        if: (github.ref != 'refs/heads/main' || inputs.screenshots) && !contains(github.event.head_commit.message, '[no gallery]')
-        run: |
-          mkdir -p demo
-          for f in library.py seed.py server.sh; do
-            curl -fsSL --retry 3 -o "demo/$f" "https://raw.githubusercontent.com/evropiani/Kultr/main/scripts/demo/$f"
-          done
-          chmod +x demo/server.sh
-
       - name: Demo library
         id: library
         if: (github.ref != 'refs/heads/main' || inputs.screenshots) && !contains(github.event.head_commit.message, '[no gallery]')
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: demo-music
-          key: demo-music-${{ hashFiles('demo/library.py') }}
+          key: demo-music-${{ hashFiles('web/scripts/demo/library.py') }}
 
       - name: Demo server
         if: (github.ref != 'refs/heads/main' || inputs.screenshots) && !contains(github.event.head_commit.message, '[no gallery]')
@@ -251,9 +242,9 @@ jobs:
         run: |
           if [ ! -d demo-music ]; then
             pip install --quiet numpy soundfile mutagen pillow
-            python demo/library.py demo-music > /dev/null
+            python web/scripts/demo/library.py demo-music > /dev/null
           fi
-          demo/server.sh demo-music 4534
+          web/scripts/demo/server.sh demo-music 4534
 
       - name: Screenshots in the simulator
         # A commit message with [no gallery] in it saves twenty minutes.
