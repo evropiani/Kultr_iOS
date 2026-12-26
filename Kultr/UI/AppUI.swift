@@ -225,7 +225,7 @@ final class AppActions {
      * opened) stays as it is.
      */
     func cameBack() {
-        guard graph.settings.settings.playerOnReturn, !ui.playerOpen, ui.incomingStyle == nil,
+        guard graph.settings.settings.playerOnReturn, !ui.playerOpen, ui.incomingStyle == nil, !graph.devices.sheetOpen,
               graph.player.state.isActive, graph.devices.controlling == nil
         else { return }
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }

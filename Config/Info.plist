@@ -18,6 +18,8 @@
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Kultr connects to your Navidrome server, which may be on your home network.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Kultr reads the QR code another device shows, to connect with it.</string>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>
@@ -38,7 +40,7 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>Kultr Studio styles</string>
+			<string>Kultr Studio styles and Konnekt codes</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>kultr</string>

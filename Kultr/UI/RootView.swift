@@ -62,12 +62,14 @@ struct RootView: View {
 }
 
 private struct AppContent: View {
+    @Environment(\.kultr) private var theme
+    /** Connected with somebody's code, and on the way to a library of their own. */
+    @State private var leaving = false
+
     var body: some View {
         let auth = AppGraph.shared.auth
         let ui = AppGraph.shared.ui
-        if !ui.welcomed {
-            WelcomeFlow(returning: false) { ui.finishWelcome() }
-        } else if let profile = auth.active {
+        if ui.welcomed, let profile = auth.active {
             if auth.client == nil && !profile.isLocal {
                 LoginScreen(prefillUrl: profile.serverUrl, prefillUser: profile.username, onCancel: { auth.signOut() })
             } else {
@@ -88,8 +90,28 @@ private struct AppContent: View {
                 }
             }
         } else {
-            // Signed out of everything: the same choice as on the first start.
-            WelcomeFlow(returning: true) { ui.finishWelcome() }
+            signedOut
         }
+    }
+
+    /** The first start, signed out of everything, or connected with somebody's code: that needs no library here. */
+    private var signedOut: some View {
+        let ui = AppGraph.shared.ui
+        let visiting = !AppGraph.shared.devices.visits.shown.isEmpty
+        return Group {
+            if visiting && !leaving {
+                GuestScreen { leaving = true }
+            } else {
+                WelcomeFlow(returning: ui.welcomed, onLeave: visiting ? { leaving = false } : nil) {
+                    leaving = false
+                    ui.finishWelcome()
+                }
+                .id(ui.welcomed)
+            }
+        }
+        .animation(theme.ease, value: visiting && !leaving)
+        .overlay(alignment: .top) { ToastLayer() }
+        .animation(theme.ease, value: AppGraph.shared.messages.current)
+        .modifier(KonnektSheet(active: true))
     }
 }

@@ -16,15 +16,18 @@ private enum WelcomeStep: Int {
 struct WelcomeFlow: View {
     @Environment(\.kultr) private var theme
     let returning: Bool
+    /** Back to the music of somebody else's device, for someone connected with a code. */
+    let onLeave: (() -> Void)?
     let onFinished: () -> Void
     @State private var step: WelcomeStep
     @State private var forward = true
     @State private var local = false
 
-    init(returning: Bool, onFinished: @escaping () -> Void) {
+    init(returning: Bool, onLeave: (() -> Void)? = nil, onFinished: @escaping () -> Void) {
         self.returning = returning
+        self.onLeave = onLeave
         self.onFinished = onFinished
-        _step = State(initialValue: returning ? .choice : .hello)
+        _step = State(initialValue: returning || onLeave != nil ? .choice : .hello)
     }
 
     var body: some View {
@@ -38,7 +41,7 @@ struct WelcomeFlow: View {
                         returning: returning,
                         onServer: { go(.server) },
                         onLocal: { go(.folders) },
-                        onBack: returning ? nil : { go(.hello) },
+                        onBack: onLeave ?? (returning ? nil : { go(.hello) }),
                         onSaved: onFinished
                     )
                 case .server:
@@ -157,6 +160,12 @@ private struct Choice: View {
                     title: "On this iPhone",
                     text: "Choose the folders your music is in, in Files. No server, no account: Kultr plays your files, with their covers, albums and artists.",
                     action: onLocal
+                )
+                ChoiceCard(
+                    icon: "laptopcomputer.and.iphone",
+                    title: "Got a code? Connect with Konnekt",
+                    text: "Hear music from somebody else's Kultr on this device. You need no server and no login for it, only the code the other device shows.",
+                    action: { AppGraph.shared.devices.openCodeEntry() }
                 )
             }
             .padding(.top, 8)

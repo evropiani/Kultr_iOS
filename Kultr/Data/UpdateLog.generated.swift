@@ -4,6 +4,67 @@
 let UPDATE_LOG_JSON = ####"""
 [
  {
+  "version": "2.6.0",
+  "date": "2026-12-26",
+  "sections": [
+   {
+    "title": "",
+    "lines": [
+     {
+      "kind": "text",
+      "text": "Play on device has a new name, Konnekt, and it now plays your music on devices that aren't yours."
+     }
+    ]
+   },
+   {
+    "title": "New",
+    "lines": [
+     {
+      "kind": "bullet",
+      "text": "**Play on device is now Konnekt.** It has a new name, and your linked devices stay linked."
+     },
+     {
+      "kind": "bullet",
+      "text": "**Share your music with a code.** Show a code or QR code, scan or type it on another device, and play your music there. It works on other networks too, and the other device doesn't need your login."
+     },
+     {
+      "kind": "bullet",
+      "text": "**You decide who stays connected.** Shared devices have their own list in the player. Tap ✕ to disconnect one. Connecting again takes a new code."
+     },
+     {
+      "kind": "bullet",
+      "text": "**Real volume control.** The volume slider now changes the other device's own volume. In a browser it changes Kultr's."
+     },
+     {
+      "kind": "bullet",
+      "text": "**On or off, right in the player.** You no longer have to open Settings to switch Konnekt on or off. The Konnekt button is on Home too."
+     }
+    ]
+   },
+   {
+    "title": "Good to know",
+    "lines": [
+     {
+      "kind": "bullet",
+      "text": "**Sharing needs the newest Kultr on both devices:** 2.6 here, 1.22 on the web and the computer, 2.7 on Android."
+     },
+     {
+      "kind": "bullet",
+      "text": "**How the music gets there.** The other device plays it from your Navidrome server by a link that ends with the connection. If it can't reach your server, your iPhone sends the music itself, encrypted and straight to the other device. Keep Kultr running on it meanwhile."
+     },
+     {
+      "kind": "bullet",
+      "text": "**This iPhone's volume.** iOS lets no app set the volume, so Kultr moves Apple's own slider for it. Where that doesn't work, the slider changes Kultr's volume and says so."
+     },
+     {
+      "kind": "bullet",
+      "text": "**The download is bigger,** because the direct way needs its own technology (WebRTC)."
+     }
+    ]
+   }
+  ]
+ },
+ {
   "version": "2.5.1",
   "date": "2026-12-23",
   "sections": [

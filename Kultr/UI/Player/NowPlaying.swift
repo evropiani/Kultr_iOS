@@ -184,7 +184,7 @@ private struct PlayerTopBar: View {
                 CastButton(tint: theme.colors.ink)
             }
             Menu {
-                Button { graph.devices.sheetOpen = true } label: { Label("Play on device…", systemImage: "laptopcomputer.and.iphone") }
+                Button { graph.devices.sheetOpen = true } label: { Label("Konnekt…", systemImage: "laptopcomputer.and.iphone") }
                 if !controlling {
                     Button { graph.ui.sleepTimer = true } label: { Label("Sleep timer…", systemImage: "moon.fill") }
                 }

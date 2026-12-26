@@ -78,6 +78,7 @@ struct HomeScreen: View {
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 CastButton(tint: c.ink)
+                KonnektButton()
                 Button { graph.actions.navigate(.stats) } label: {
                     Image(systemName: "chart.bar.fill")
                 }

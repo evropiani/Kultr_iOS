@@ -9,8 +9,12 @@ struct KultrApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
-                // A Kultr Studio style someone shared: shown first, used only if you choose to.
+                // A Kultr Studio style someone shared, or a code for Konnekt: shown first, used only if you choose to.
                 .onOpenURL { url in
+                    if url.host()?.lowercased() == "konnekt" {
+                        AppGraph.shared.devices.openCodeEntry(ConnectCrypto.readCode(url.absoluteString).map { ConnectCrypto.showCode($0.code) } ?? "")
+                        return
+                    }
                     guard let style = StudioStyle.read(url.absoluteString) else { return }
                     let graph = AppGraph.shared
                     guard graph.ui.playerOpen else {

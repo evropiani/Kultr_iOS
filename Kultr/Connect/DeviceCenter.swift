@@ -216,6 +216,19 @@ final class DeviceCenter {
     /** The device the music is moving to right now. */
     private(set) var busy: String?
     var sheetOpen = false
+    /** What is typed in for "Enter a code", or came with a QR code or a link; nil while that isn't open. */
+    var typedCode: String?
+
+    /** Opens the list with "Enter a code". A code from a link is only shown: anybody can make one. */
+    func openCodeEntry(_ typed: String = "") {
+        typedCode = typed
+        sheetOpen = true
+    }
+
+    func closeSheet() {
+        sheetOpen = false
+        typedCode = nil
+    }
 
     // ------------------------------------------------------------ inside --
 

@@ -10,6 +10,7 @@
 		C10000000000000000000001 /* Citadel in Frameworks */ = {isa = PBXBuildFile; productRef = C20000000000000000000001 /* Citadel */; };
 		C10000000000000000000002 /* NIOCore in Frameworks */ = {isa = PBXBuildFile; productRef = C20000000000000000000002 /* NIOCore */; };
 		C10000000000000000000003 /* NIOSSH in Frameworks */ = {isa = PBXBuildFile; productRef = C20000000000000000000003 /* NIOSSH */; };
+		C10000000000000000000004 /* WebRTC in Frameworks */ = {isa = PBXBuildFile; productRef = C20000000000000000000004 /* WebRTC */; };
 		B10000000000000000000001 /* KultrWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B20000000000000000000001 /* KultrWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
@@ -78,6 +79,7 @@
 				C10000000000000000000001 /* Citadel in Frameworks */,
 				C10000000000000000000002 /* NIOCore in Frameworks */,
 				C10000000000000000000003 /* NIOSSH in Frameworks */,
+				C10000000000000000000004 /* WebRTC in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -150,6 +152,7 @@
 				C20000000000000000000001 /* Citadel */,
 				C20000000000000000000002 /* NIOCore */,
 				C20000000000000000000003 /* NIOSSH */,
+				C20000000000000000000004 /* WebRTC */,
 			);
 			productName = Kultr;
 			productReference = A10000000000000000000001 /* Kultr.app */;
@@ -207,6 +210,7 @@
 				C30000000000000000000001 /* XCRemoteSwiftPackageReference "Citadel" */,
 				C30000000000000000000002 /* XCRemoteSwiftPackageReference "swift-nio" */,
 				C30000000000000000000003 /* XCRemoteSwiftPackageReference "swift-nio-ssh" */,
+				C30000000000000000000004 /* XCRemoteSwiftPackageReference "WebRTC" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = A40000000000000000000002 /* Products */;
@@ -328,7 +332,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.5.1;
+				MARKETING_VERSION = 2.6.0;
 				OTHER_LDFLAGS = "-lsqlite3";
 				PRODUCT_BUNDLE_IDENTIFIER = app.kultr.ios;
 				PRODUCT_NAME = Kultr;
@@ -362,7 +366,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.5.1;
+				MARKETING_VERSION = 2.6.0;
 				OTHER_LDFLAGS = "-lsqlite3";
 				PRODUCT_BUNDLE_IDENTIFIER = app.kultr.ios;
 				PRODUCT_NAME = Kultr;
@@ -390,7 +394,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.5.1;
+				MARKETING_VERSION = 2.6.0;
 				PRODUCT_BUNDLE_IDENTIFIER = app.kultr.ios.widget;
 				PRODUCT_NAME = KultrWidget;
 				SKIP_INSTALL = YES;
@@ -419,7 +423,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.5.1;
+				MARKETING_VERSION = 2.6.0;
 				PRODUCT_BUNDLE_IDENTIFIER = app.kultr.ios.widget;
 				PRODUCT_NAME = KultrWidget;
 				SKIP_INSTALL = YES;
@@ -489,6 +493,14 @@
 				version = 0.3.8;
 			};
 		};
+		C30000000000000000000004 /* XCRemoteSwiftPackageReference "WebRTC" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/stasel/WebRTC.git";
+			requirement = {
+				kind = exactVersion;
+				version = 159.0.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -506,6 +518,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = C30000000000000000000003 /* XCRemoteSwiftPackageReference "swift-nio-ssh" */;
 			productName = NIOSSH;
+		};
+		C20000000000000000000004 /* WebRTC */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C30000000000000000000004 /* XCRemoteSwiftPackageReference "WebRTC" */;
+			productName = WebRTC;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

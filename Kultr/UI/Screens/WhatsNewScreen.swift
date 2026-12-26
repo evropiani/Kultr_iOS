@@ -13,6 +13,33 @@ struct WhatsNewItem: Identifiable {
  */
 enum WhatsNew {
     static let notes: [String: [WhatsNewItem]] = [
+        "2.6.0": [
+            WhatsNewItem(
+                icon: "laptopcomputer.and.iphone",
+                title: "Play on device is now Konnekt",
+                text: "It has a new name, and your linked devices stay linked."
+            ),
+            WhatsNewItem(
+                icon: "qrcode",
+                title: "Share your music with a code",
+                text: "Show a code or QR code, scan or type it on another device, and play your music there. It works on other networks too, and the other device doesn't need your login."
+            ),
+            WhatsNewItem(
+                icon: "person.crop.circle.badge.xmark",
+                title: "You decide who stays connected",
+                text: "Shared devices have their own list in the player. Tap ✕ to disconnect one. Connecting again takes a new code."
+            ),
+            WhatsNewItem(
+                icon: "speaker.wave.2.fill",
+                title: "Real volume control",
+                text: "The volume slider now changes the other device's own volume. In a browser it changes Kultr's."
+            ),
+            WhatsNewItem(
+                icon: "switch.2",
+                title: "On or off, right in the player",
+                text: "You no longer have to open Settings to switch Konnekt on or off. The Konnekt button is on Home too."
+            ),
+        ],
         "2.5.1": [
             WhatsNewItem(
                 icon: "lock.iphone",

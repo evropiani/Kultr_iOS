@@ -79,7 +79,7 @@ struct SettingsScreen: View {
                 link("InjeKt", "sparkles") { InjektSettings() }
                 link("Audio", "waveform") { AudioSettings() }
                 link("Equaliser", "slider.vertical.3") { EqualiserSettings() }
-                link("Play on device", "laptopcomputer.and.iphone") { DevicesSettings() }
+                link("Konnekt", "laptopcomputer.and.iphone") { DevicesSettings() }
             }
             Section {
                 link("Music on this iPhone", "iphone") { LocalMusicSettings() }

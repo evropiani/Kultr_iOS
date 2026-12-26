@@ -95,7 +95,7 @@ struct MainUI: View {
 }
 
 /** The note at the top that says what just happened. */
-private struct ToastLayer: View {
+struct ToastLayer: View {
     var body: some View {
         if let message = AppGraph.shared.messages.current {
             ToastView(message: message)
@@ -118,7 +118,6 @@ private struct Dialogs: ViewModifier {
     func body(content: Content) -> some View {
         let ui = AppGraph.shared.ui
         let editing = AppGraph.shared.editing
-        let devices = AppGraph.shared.devices
         content
             .sheet(isPresented: Binding(get: { active && ui.addToPlaylist != nil }, set: { if !$0 { ui.addToPlaylist = nil } })) {
                 AddToPlaylistSheet(songs: ui.addToPlaylist ?? []) { ui.addToPlaylist = nil }
@@ -148,22 +147,7 @@ private struct Dialogs: ViewModifier {
                     .presentationDetents([.medium, .large])
                     .presentationBackground(.regularMaterial)
             }
-            // Also when a new device asks to be linked, or this one was let in, wherever Kultr is at the moment.
-            .sheet(isPresented: Binding(
-                get: { active && (devices.sheetOpen || !devices.requests.isEmpty || devices.phase == .confirming) },
-                set: {
-                    guard !$0 else { return }
-                    devices.sheetOpen = false
-                    devices.ignoreRequests()
-                    devices.confirmLink(false)
-                }
-            )) {
-                DevicesSheet { devices.sheetOpen = false }
-                    .environment(\.kultr, theme)
-                    .presentationDetents([.medium, .large])
-                    .presentationDragIndicator(.visible)
-                    .presentationBackground(.regularMaterial)
-            }
+            .modifier(KonnektSheet(active: active))
             .sheet(isPresented: Binding(get: { active && editing.song != nil }, set: { if !$0 { editing.song = nil } })) {
                 if let song = editing.song {
                     SongEditorScreen(song: song) { editing.song = nil }
