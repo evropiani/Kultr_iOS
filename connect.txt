@@ -1,0 +1,3 @@
+iPhone: ok, laptop: failed
+iPhone being linked: ok, the other device: ok
+Shared devices: ok

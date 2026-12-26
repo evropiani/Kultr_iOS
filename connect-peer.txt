@@ -1,0 +1,69 @@
+16:43:42.809 ok    the app made its link in the account (22369 ms)
+16:43:52.904 ok    the app answered the question (9804 ms)
+      the number is 824 512
+16:44:29.271 ok    the app let this device in (36366 ms)
+16:44:30.209 ok    the app said hello (920 ms)
+16:44:30.220 ok    it says what it plays (0 ms)
+16:44:46.569 ok    load was done (16305 ms)
+16:44:48.464 ok    the second song plays there (591 ms)
+16:44:49.009 ok    its queue came (1 ms)
+16:44:49.848 ok    next was done (838 ms)
+16:44:55.386 ok    the third song plays (5537 ms)
+16:44:56.466 ok    seek was done (1079 ms)
+16:44:56.528 ok    from 0:40 (62 ms)
+16:44:56.751 ok    volume was done (90 ms)
+16:44:57.048 ok    at 40 % (295 ms)
+16:44:57.333 ok    pause was done (284 ms)
+16:44:57.570 ok    it paused (237 ms)
+16:44:57.640 ok    remove was done (70 ms)
+16:44:57.984 ok    one song fewer (338 ms)
+16:44:59.385 ok    move was done (1380 ms)
+16:44:59.386 ok    and two swapped (0 ms)
+16:45:00.073 ok    play was done (685 ms)
+16:45:00.074 ok    it plays again (0 ms)
+16:45:00.607 ok    volume was done (533 ms)
+      told to load 75088 #2
+16:45:33.457 ok    the app moved its music here (32848 ms)
+16:45:34.859 ok    and shows the queue of this device (1395 ms)
+never happened: its own music paused. The last things heard:
+      {"at":"16:44:34.308","vol":60,"repeat":"all","n":8,"i":1,"dur":90000,"shuffle":false,"k":"state","p":"loading","src":"Northern Glass","total":6,"song":{"al":"Northern Glass","d":90,"c":"al1","a":"Lumen Atlas","id":"s2","ri":"ar1","t":"Meridian","ai":"al1","sf":"wav"},"karousel":true,"s":"4-KrAlNr-J26","pos":20000}
+      {"at":"16:44:34.320","s":"4-KrAlNr-J26","k":"queue","i":1,"songs":[{"id":"s1","al":"Northern Glass","c":"al1","ri":"ar1","sf":"wav","a":"Lumen Atlas","ai":"al1","d":90,"t":"Aurora"},{"id":"s2","al":"Northern Glass","c":"al1","ri":"ar1","sf":"wav","a":"Lumen Atlas","ai":"al1","d":90,"t":"Meridian"},{"id":"s3","al":"Northern Glass","c":"al1","ri":"ar1","sf":"wav","a":"Lumen Atlas","ai":"al1","d":90,"t":"Fjord Lights"},{"id":"s4","al":"Northern Glass","c":"al1","ri":"ar1","sf":"wav","a":"Lumen Atlas","ai":"al1","d":90,"t":"Slow Compass"},{"id":"s5","al":"Northern Glass","c":"al1","ri":"ar1","sf":"wav","a":"Lumen Atlas","ai":"al1","d":90,"t":"Polar Day"},{"id":"s6","al":"Northern Glass","c":"al1","ri":"ar1","sf":"wav","a":"Lumen Atlas","ai":"al1","d":90,"t":"Afterglow"}],"total":6,"from":0,"n":9}
+      {"at":"16:44:46.569","k":"done","n":10,"ok":true,"c":1,"to":"8FTSw89cYuhH","s":"4-KrAlNr-J26"}
+      {"at":"16:44:47.908","src":"Northern Glass","shuffle":false,"karousel":true,"dur":90000,"vol":60,"song":{"al":"Northern Glass","d":90,"c":"al1","a":"Lumen Atlas","id":"s2","ri":"ar1","t":"Meridian","ai":"al1","sf":"wav"},"total":6,"s":"4-KrAlNr-J26","repeat":"all","p":"playing","i":1,"n":11,"k":"state","pos":20286}
+      {"at":"16:44:49.117","s":"4-KrAlNr-J26","c":2,"ok":true,"k":"done","n":12,"to":"8FTSw89cYuhH"}
+      {"at":"16:44:50.047","vol":60,"repeat":"all","p":"loading","shuffle":false,"n":13,"karousel":true,"song":{"ai":"al1","d":90,"ri":"ar1","a":"Lumen Atlas","t":"Fjord Lights","c":"al1","al":"Northern Glass","id":"s3","sf":"wav"},"pos":0,"i":2,"total":6,"dur":90000,"src":"Northern Glass","s":"4-KrAlNr-J26","k":"state"}
+      {"at":"16:44:55.377","song":{"a":"Lumen Atlas","c":"al1","ri":"ar1","id":"s3","ai":"al1","t":"Fjord Lights","sf":"wav","d":90,"al":"Northern Glass"},"repeat":"all","s":"4-KrAlNr-J26","n":14,"pos":0,"shuffle":false,"total":6,"karousel":true,"vol":60,"dur":90000,"p":"playing","k":"state","i":2,"src":"Northern Glass"}
+      {"at":"16:44:56.449","k":"done","s":"4-KrAlNr-J26","n":15,"to":"8FTSw89cYuhH","ok":true,"c":3}
+      {"at":"16:44:56.470","pos":40249,"total":6,"repeat":"all","karousel":true,"dur":90000,"src":"Northern Glass","shuffle":false,"song":{"ai":"al1","al":"Northern Glass","c":"al1","d":90,"t":"Fjord Lights","a":"Lumen Atlas","sf":"wav","id":"s3","ri":"ar1"},"n":16,"k":"state","s":"4-KrAlNr-J26","i":2,"vol":60,"p":"playing"}
+      {"at":"16:44:56.692","ok":true,"k":"done","n":17,"s":"4-KrAlNr-J26","to":"8FTSw89cYuhH","c":4}
+      {"at":"16:44:56.995","pos":40919,"total":6,"repeat":"all","karousel":true,"dur":90000,"src":"Northern Glass","shuffle":false,"song":{"ri":"ar1","sf":"wav","c":"al1","t":"Fjord Lights","al":"Northern Glass","id":"s3","d":90,"a":"Lumen Atlas","ai":"al1"},"n":18,"k":"state","s":"4-KrAlNr-J26","i":2,"vol":40,"p":"playing"}
+      {"at":"16:44:57.289","s":"4-KrAlNr-J26","to":"8FTSw89cYuhH","k":"done","c":5,"ok":true,"n":19}
+      {"at":"16:44:57.518","s":"4-KrAlNr-J26","n":20,"karousel":true,"repeat":"all","k":"state","song":{"a":"Lumen Atlas","al":"Northern Glass","id":"s3","c":"al1","sf":"wav","ai":"al1","d":90,"ri":"ar1","t":"Fjord Lights"},"vol":40,"total":6,"pos":41111,"dur":90000,"shuffle":false,"src":"Northern Glass","p":"paused","i":2}
+      {"at":"16:44:57.598","n":21,"c":6,"to":"8FTSw89cYuhH","k":"done","s":"4-KrAlNr-J26","ok":true}
+      {"at":"16:44:57.947","karousel":true,"shuffle":false,"repeat":"all","n":22,"vol":60,"src":"Northern Glass","k":"state","song":{"a":"Lumen Atlas","al":"Northern Glass","id":"s3","c":"al1","sf":"wav","ai":"al1","d":90,"ri":"ar1","t":"Fjord Lights"},"dur":90000,"pos":41111,"total":5,"p":"paused","s":"4-KrAlNr-J26","i":2}
+      {"at":"16:44:57.949","from":0,"total":5,"songs":[{"ri":"ar1","sf":"wav","c":"al1","t":"Aurora","al":"Northern Glass","a":"Lumen Atlas","d":90,"id":"s1","ai":"al1"},{"ri":"ar1","sf":"wav","c":"al1","t":"Meridian","al":"Northern Glass","id":"s2","d":90,"a":"Lumen Atlas","ai":"al1"},{"ri":"ar1","sf":"wav","c":"al1","t":"Fjord Lights","al":"Northern Glass","id":"s3","d":90,"a":"Lumen Atlas","ai":"al1"},{"ri":"ar1","sf":"wav","c":"al1","t":"Slow Compass","al":"Northern Glass","id":"s4","d":90,"a":"Lumen Atlas","ai":"al1"},{"ri":"ar1","sf":"wav","c":"al1","t":"Polar Day","al":"Northern Glass","id":"s5","d":90,"a":"Lumen Atlas","ai":"al1"}],"k":"queue","i":2,"s":"4-KrAlNr-J26","n":23}
+      {"at":"16:44:59.335","ok":true,"s":"4-KrAlNr-J26","c":7,"n":24,"k":"done","to":"8FTSw89cYuhH"}
+      {"at":"16:44:59.380","from":0,"i":2,"s":"4-KrAlNr-J26","songs":[{"al":"Northern Glass","sf":"wav","d":90,"id":"s1","a":"Lumen Atlas","c":"al1","ai":"al1","ri":"ar1","t":"Aurora"},{"al":"Northern Glass","sf":"wav","d":90,"id":"s2","a":"Lumen Atlas","c":"al1","ai":"al1","ri":"ar1","t":"Meridian"},{"al":"Northern Glass","sf":"wav","d":90,"id":"s3","a":"Lumen Atlas","c":"al1","ai":"al1","ri":"ar1","t":"Fjord Lights"},{"al":"Northern Glass","sf":"wav","d":90,"id":"s5","a":"Lumen Atlas","c":"al1","ai":"al1","ri":"ar1","t":"Polar Day"},{"al":"Northern Glass","sf":"wav","d":90,"id":"s4","a":"Lumen Atlas","c":"al1","ai":"al1","ri":"ar1","t":"Slow Compass"}],"k":"queue","n":25,"total":5}
+      {"at":"16:44:59.897","c":8,"k":"done","to":"8FTSw89cYuhH","s":"4-KrAlNr-J26","n":26,"ok":true}
+      {"at":"16:44:59.904","pos":41506,"vol":60,"dur":90000,"i":2,"s":"4-KrAlNr-J26","repeat":"all","n":27,"song":{"a":"Lumen Atlas","al":"Northern Glass","id":"s3","ai":"al1","d":90,"ri":"ar1","sf":"wav","c":"al1","t":"Fjord Lights"},"shuffle":false,"k":"state","total":5,"karousel":true,"p":"playing","src":"Northern Glass"}
+      {"at":"16:45:00.560","c":9,"to":"8FTSw89cYuhH","n":28,"s":"4-KrAlNr-J26","ok":true,"k":"done"}
+      {"at":"16:45:00.905","ask":true,"v":1,"id":"Q1XiC8bH7itzBCi9","lib":"n","name":"iPhone 17 Pro","n":29,"k":"hello","os":"ios","pub":"BBMHc06jh44wL94QAB70PcbQ7nlrqG8VOV4MSU7vBMYp4zPgidc5Z8ylZUZU72IHN07iMNf2MT6waJno6WleCDc","s":"4-KrAlNr-J26"}
+      {"at":"16:45:01.995","pos":43504,"n":30,"i":2,"shuffle":false,"repeat":"all","song":{"sf":"wav","a":"Lumen Atlas","d":90,"t":"Fjord Lights","al":"Northern Glass","c":"al1","ai":"al1","ri":"ar1","id":"s3"},"total":5,"p":"playing","vol":100,"k":"state","src":"Northern Glass","karousel":true,"dur":90000,"s":"4-KrAlNr-J26"}
+      {"at":"16:45:33.448","k":"cmd","s":"4-KrAlNr-J26","to":"8FTSw89cYuhH","c":1,"n":31,"do":"load","play":true,"src":"Northern Glass","repeat":"all","pos":75088,"i":2,"songs":[{"al":"Northern Glass","ri":"ar1","a":"Lumen Atlas","id":"s1","d":90,"t":"Aurora","c":"al1","ai":"al1","sf":"wav"},{"al":"Northern Glass","ri":"ar1","a":"Lumen Atlas","id":"s2","d":90,"t":"Meridian","c":"al1","ai":"al1","sf":"wav"},{"al":"Northern Glass","ri":"ar1","a":"Lumen Atlas","id":"s3","d":90,"t":"Fjord Lights","c":"al1","ai":"al1","sf":"wav"},{"al":"Northern Glass","ri":"ar1","a":"Lumen Atlas","id":"s5","d":90,"t":"Polar Day","c":"al1","ai":"al1","sf":"wav"},{"al":"Northern Glass","ri":"ar1","a":"Lumen Atlas","id":"s4","d":90,"t":"Slow Compass","c":"al1","ai":"al1","sf":"wav"}]}
+      {"at":"16:45:34.844","n":32,"s":"4-KrAlNr-J26","k":"watch","on":true}
+node:internal/modules/run_main:123
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: never happened: its own music paused
+    at until (file:///Users/runner/work/Kultr_iOS/Kultr_iOS/.github/e2e/peer.mjs:44:14)
+    at async file:///Users/runner/work/Kultr_iOS/Kultr_iOS/.github/e2e/peer.mjs:212:1 {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: undefined,
+  expected: undefined,
+  operator: 'fail',
+  diff: 'simple'
+}
+
+Node.js v22.23.2

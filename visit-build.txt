@@ -1,0 +1,85 @@
+
+added 351 packages in 2m
+[36mvite v8.4.5 [32mbuilding client environment for production...[36m[39m
+transforming...
+✓ 1735 modules transformed.
+[33m
+[1m(!)[22m outDir [37m[2m/Users/runner/work/_temp/web[22m[33m is not inside project root and will not be emptied.
+Use --emptyOutDir to override.
+[39m
+rendering chunks...
+computing gzip size...
+../../../_temp/web/manifest.webmanifest                          0.53 kB
+../../../_temp/web/assets/analysis.worker-4oMnYawn.js            6.51 kB
+../../../_temp/web/index.html                                    9.94 kB │ gzip:   4.10 kB
+../../../_temp/web/assets/edit.worker-Cdl8ZVP1.js              227.93 kB
+../../../_temp/web/assets/index-DbIQiPHg.css                    76.95 kB │ gzip:  15.27 kB
+../../../_temp/web/assets/rolldown-runtime-Dl_DZoUm.js           0.59 kB │ gzip:   0.35 kB
+../../../_temp/web/assets/workbox-window.prod.es5-Bd17z0YL.js    5.65 kB │ gzip:   2.20 kB
+../../../_temp/web/assets/AlbumEditor-Kq51m-Dr.js                5.97 kB │ gzip:   2.52 kB
+../../../_temp/web/assets/icons-tELey8E9.js                     34.62 kB │ gzip:  11.85 kB
+../../../_temp/web/assets/SongEditor-B_P5LNpD.js                56.34 kB │ gzip:  20.57 kB
+../../../_temp/web/assets/react-BbBNG5vd.js                    172.10 kB │ gzip:  56.81 kB
+../../../_temp/web/assets/index-KQFJBAC-.js                    793.18 kB │ gzip: 259.38 kB
+
+[32m✓ built in 12.98s[39m
+
+[36mPWA v2.0.0[39m
+mode      [35mgenerateSW[39m
+precache  [32m25 entries[39m [2m(1401.54 KiB)[22m
+files generated
+  [2m../../../_temp/web/sw.js[22m
+  [2m../../../_temp/web/workbox-35e397ac.js[22m
+
+added 2 packages in 9s
+Downloading Chrome for Testing 153.0.8010.12 (playwright chromium v1243) from https://cdn.playwright.dev/builds/cft/153.0.8010.12/mac-x64/chrome-mac-x64.zip
+|                                                                                |   0% of 192.3 MiB
+Error: Request to https://storage.googleapis.com/chrome-for-testing-public/153.0.8010.12/mac-x64/chrome-mac-x64.zip timed out after 30000ms
+    at ClientRequest.<anonymous> (/Users/runner/work/Kultr_iOS/Kultr_iOS/.github/e2e/node_modules/playwright-core/lib/coreBundle.js:8793:15)
+    at Object.onceWrapper (node:events:633:28)
+    at ClientRequest.emit (node:events:519:28)
+    at TLSSocket.emitRequestTimeout (node:_http_client:931:9)
+    at Object.onceWrapper (node:events:633:28)
+    at TLSSocket.emit (node:events:531:35)
+    at Socket._onTimeout (node:net:605:8)
+    at listOnTimeout (node:internal/timers:585:17)
+    at process.processTimers (node:internal/timers:521:7)
+Downloading Chrome for Testing 153.0.8010.12 (playwright chromium v1243) from https://cdn.playwright.dev/builds/cft/153.0.8010.12/mac-x64/chrome-mac-x64.zip
+|                                                                                |   0% of 192.3 MiB
+|■■■■■■■■                                                                        |  10% of 192.3 MiB
+|■■■■■■■■■■■■■■■■                                                                |  20% of 192.3 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■                                                        |  30% of 192.3 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                                |  40% of 192.3 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                        |  50% of 192.3 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                |  60% of 192.3 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                        |  70% of 192.3 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                |  80% of 192.3 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■        |  90% of 192.3 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■| 100% of 192.3 MiB
+Chrome for Testing 153.0.8010.12 (playwright chromium v1243) downloaded to /Users/runner/Library/Caches/ms-playwright/chromium-1243
+Downloading FFmpeg (playwright ffmpeg v1011) from https://cdn.playwright.dev/dbazure/download/playwright/builds/ffmpeg/1011/ffmpeg-mac.zip
+|                                                                                |   0% of 1.3 MiB
+|■■■■■■■■                                                                        |  10% of 1.3 MiB
+|■■■■■■■■■■■■■■■■                                                                |  20% of 1.3 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■                                                        |  30% of 1.3 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                                |  41% of 1.3 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                        |  50% of 1.3 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                |  60% of 1.3 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                        |  70% of 1.3 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                |  81% of 1.3 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■        |  90% of 1.3 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■| 100% of 1.3 MiB
+FFmpeg (playwright ffmpeg v1011) downloaded to /Users/runner/Library/Caches/ms-playwright/ffmpeg-1011
+Downloading Chrome Headless Shell 153.0.8010.12 (playwright chromium-headless-shell v1243) from https://cdn.playwright.dev/builds/cft/153.0.8010.12/mac-x64/chrome-headless-shell-mac-x64.zip
+|                                                                                |   0% of 99.2 MiB
+|■■■■■■■■                                                                        |  10% of 99.2 MiB
+|■■■■■■■■■■■■■■■■                                                                |  20% of 99.2 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■                                                        |  30% of 99.2 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                                |  40% of 99.2 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                        |  50% of 99.2 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                |  60% of 99.2 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                        |  70% of 99.2 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                |  80% of 99.2 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■        |  90% of 99.2 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■| 100% of 99.2 MiB
+Chrome Headless Shell 153.0.8010.12 (playwright chromium-headless-shell v1243) downloaded to /Users/runner/Library/Caches/ms-playwright/chromium_headless_shell-1243

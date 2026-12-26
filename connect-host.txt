@@ -1,0 +1,4 @@
+16:49:34.003 the app asks
+16:49:34.521 the number is 440 498
+16:49:46.524 allowed
+16:49:49.239 the app is linked and says hello as “iPhone 17 Pro”

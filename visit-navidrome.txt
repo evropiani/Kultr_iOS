@@ -1,0 +1,10 @@
+A pretend Navidrome is on port 4533
+a shared song: s8 
+a shared song: s8 
+a shared song: s8 
+a shared song: s1 
+a shared song: s1 
+a shared song: s1 
+a shared song: s3 
+a shared song: s3 
+a shared song: s3 
