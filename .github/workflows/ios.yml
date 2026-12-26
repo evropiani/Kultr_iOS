@@ -36,7 +36,7 @@ concurrency:
 jobs:
   build:
     runs-on: ${{ inputs.runner || 'macos-15' }}
-    timeout-minutes: 45
+    timeout-minutes: 75
     env:
       LOCK: Kultr.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
     outputs:
@@ -115,15 +115,29 @@ jobs:
           fi
           grep -q "BUILD SUCCEEDED" build.log
 
-      # Play on device with a real second device: .github/e2e/peer.mjs, in the
-      # room of a pretend Navidrome account, over the real messenger.
-      - name: Play on device in the simulator
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: github.ref != 'refs/heads/main'
+        with:
+          repository: evropiani/Kultr
+          ref: cc/project-thread-snakb8
+          path: web
+          persist-credentials: false
+
+      # Konnekt with a real second device, over the real messenger: a pretend
+      # laptop of the same account (.github/e2e/peer.mjs and host.mjs), and
+      # somebody else's Kultr in a browser (visit.mjs).
+      - name: Konnekt in the simulator
         id: devices
         if: github.ref != 'refs/heads/main'
         continue-on-error: true
-        timeout-minutes: 25
+        timeout-minutes: 35
         run: |
           mkdir -p shots
+          # The web player for the last part, meanwhile.
+          (cd web && npm ci --no-audit --no-fund && npx vite build --outDir "$RUNNER_TEMP/web" \
+            && npm install --no-save --no-audit --no-fund --prefix ../.github/e2e playwright@1.63.0 \
+            && cd ../.github/e2e && npx playwright install chromium) > shots/visit-build.txt 2>&1 &
+          WEB=$!
           node .github/e2e/navidrome.mjs 4533 > shots/connect-navidrome.txt 2>&1 &
           UDID=$(python3 .github/scripts/pick-simulator.py 26)
           xcrun simctl boot "$UDID" || true
@@ -182,7 +196,28 @@ jobs:
           xcrun simctl uninstall "$UDID" app.kultr.ios || true
           cat shots/connect-host.txt
           echo "iPhone being linked: $JOINED, the other device: $HOST_RESULT" | tee -a shots/connect.txt
-          [ "$RESULT" = ok ] && [ "$PEER_RESULT" = ok ] && [ "$JOINED" = ok ] && [ "$HOST_RESULT" = ok ]
+
+          # Shared devices: .github/e2e/visit.mjs tells the app what to do and looks at both sides.
+          VISIT_RESULT=ok
+          if wait "$WEB"; then
+            xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/Kultr.app
+            # So iOS doesn't ask whether a link may open Kultr.
+            xcrun simctl spawn "$UDID" defaults write com.apple.launchservices.schemeapproval "com.apple.CoreSimulator.CoreSimulatorBridge-->kultr" -string app.kultr.ios || true
+            pkill -f "navidrome.mjs 4533" || true
+            node .github/e2e/navidrome.mjs 4533 > shots/visit-navidrome.txt 2>&1 &
+            SIMCTL_CHILD_KULTR_DEMO_SERVER=http://127.0.0.1:4533 SIMCTL_CHILD_KULTR_SCREEN=visit xcrun simctl launch "$UDID" app.kultr.ios
+            DOCS="$(xcrun simctl get_app_container "$UDID" app.kultr.ios data)/Documents"
+            for i in $(seq 1 300); do [ -f "$DOCS/kultr-ready-visit" ] && break; sleep 1; done
+            node .github/e2e/visit.mjs "$RUNNER_TEMP/web" shots "$UDID" > shots/visit.txt 2>&1 || VISIT_RESULT=failed
+            xcrun simctl spawn "$UDID" log show --last 12m --style compact --predicate 'process == "Kultr"' > shots/visit-log.txt 2>&1 || true
+            cat shots/visit.txt
+          else
+            VISIT_RESULT="no web player"
+            tail -40 shots/visit-build.txt
+          fi
+          xcrun simctl uninstall "$UDID" app.kultr.ios || true
+          echo "Shared devices: $VISIT_RESULT" | tee -a shots/connect.txt
+          [ "$RESULT" = ok ] && [ "$PEER_RESULT" = ok ] && [ "$JOINED" = ok ] && [ "$HOST_RESULT" = ok ] && [ "$VISIT_RESULT" = ok ]
 
       # The screenshots show Kultr's demo library (music, covers and names
       # made by Kultr's scripts/demo/library.py, so all free to use) on a
@@ -308,7 +343,7 @@ jobs:
         if: steps.tests.outcome == 'failure'
         run: exit 1
 
-      - name: Fail when Play on device failed
+      - name: Fail when Konnekt failed
         if: steps.devices.outcome == 'failure'
         run: exit 1
 

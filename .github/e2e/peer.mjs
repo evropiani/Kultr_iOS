@@ -1,8 +1,8 @@
 /**
- * Another device for testing Play on device, written from
- * docs/PLAY-ON-DEVICE.md in the Kultr repository and nothing else: finds the
- * app in the simulator through the pretend Navidrome, asks to be let in,
- * controls it, and is then controlled by it.
+ * Another device for testing Konnekt, written from docs/KONNEKT.md in the
+ * Kultr repository and nothing else: finds the app in the simulator through
+ * the pretend Navidrome, asks to be let in, controls it, and is then
+ * controlled by it.
  *
  *     node peer.mjs http://127.0.0.1:4533 [ios] [wss://messenger]
  */
@@ -218,5 +218,5 @@ assert.deepEqual([told('start').i, told('start').songs.map((entry) => entry.id).
 await until('and takes its music back', () => heard.findLast((message) => message.k === 'watch')?.on === false, 60)
 await until('playing there again', () => state().p === 'playing' && state().song?.id === 's9', 30)
 await until('and paused here', () => mine.p === 'paused')
-console.log('Play on device works in both directions.')
+console.log('Konnekt works in both directions.')
 process.exit(0)

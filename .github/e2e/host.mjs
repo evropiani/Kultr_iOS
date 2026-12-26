@@ -1,6 +1,6 @@
 /**
  * A device that is linked already, for testing how the app gets linked:
- * written from docs/PLAY-ON-DEVICE.md in the Kultr repository and nothing
+ * written from docs/KONNEKT.md in the Kultr repository and nothing
  * else. It puts its link into the pretend Navidrome account, answers the
  * app's question, and lets it in. On the way it also does what someone in
  * between could try: another answer, and a group of their own.

@@ -50,6 +50,12 @@ enum ScreenshotDriver {
                 mark(screen, await beLinked(graph) ?? "ok")
                 return
             }
+            if screen == "visit" {
+                graph.ui.finishWhatsNew()
+                mark(screen, "ok")
+                await takeOrders(graph)
+                return
+            }
             await open(screen, graph)
             try? await Task.sleep(nanoseconds: 3_500_000_000)
             mark(screen, "ok")
@@ -150,7 +156,7 @@ enum ScreenshotDriver {
     }
 
     /**
-     * Play on device, both ways, with the pretend laptop in .github/e2e/peer.mjs:
+     * Konnekt, both ways, with the pretend laptop in .github/e2e/peer.mjs:
      * lets it in, is controlled by it, then controls it and takes the music
      * back. Says what went wrong, or nil. The laptop checks what it hears.
      */
@@ -165,7 +171,7 @@ enum ScreenshotDriver {
         guard await wait(20, { devices.devices.contains { $0.id == request.device } }) else { return "the laptop didn't come in" }
 
         // Being controlled: the laptop turns the volume down, and up again when it is done.
-        guard await wait(120, { player.volume == 40 }), await wait(60, { player.volume == 100 }) else { return "the laptop didn't finish" }
+        guard await wait(120, { graph.volume.percent == 40 }), await wait(60, { graph.volume.percent == 100 }) else { return "the laptop didn't finish" }
         guard player.ownState.isPlaying, player.ownState.queue.count == 5 else { return "not playing what the laptop asked for" }
 
         // Controlling.
@@ -242,6 +248,82 @@ enum ScreenshotDriver {
         guard await wait(30, { devices.phase == .ready && devices.devices.first?.name == "Desk" }) else { return "not linked: \(devices.phase)" }
         await picture("linked")
         return nil
+    }
+
+    /**
+     * Shared devices: .github/e2e/visit.mjs checks both sides, and this only
+     * does what it is told, by files named kultr-order-<number>.
+     */
+    private static func takeOrders(_ graph: AppGraph) async {
+        guard let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+        var number = 1
+        while !Task.isCancelled {
+            let file = folder.appendingPathComponent("kultr-order-\(number)")
+            guard let text = try? String(contentsOf: file, encoding: .utf8) else {
+                try? await Task.sleep(nanoseconds: 50_000_000)
+                continue
+            }
+            try? FileManager.default.removeItem(at: file)
+            let parts = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+            let wrong = await obey(parts[0], parts.count > 1 ? parts[1] : "", graph)
+            mark("answer-\(number)", wrong ?? look(graph))
+            number += 1
+        }
+    }
+
+    /** One order. Says what went wrong, or nil. */
+    private static func obey(_ order: String, _ with: String, _ graph: AppGraph) async -> String? {
+        let devices = graph.devices
+        switch order {
+        case "look": break
+        case "enter":
+            guard let code = ConnectCrypto.readCode(with) else { return "not a code: \(with)" }
+            devices.typedCode = nil
+            devices.enter(code)
+        case "code": devices.showVisitCode()
+        case "off": devices.setEnabled(false)
+        case "sheet": if with == "open" { devices.sheetOpen = true } else { devices.closeSheet() }
+        case "player": if with == "open" { graph.actions.openPlayer() } else { graph.actions.closePlayer() }
+        case "pick", "disconnect":
+            guard let visit = devices.visits.shown.first else { return "no shared device" }
+            if order == "disconnect" {
+                devices.disconnect(visit.id)
+            } else {
+                guard let device = devices.devices.first(where: { $0.visit == visit.id }) else { return "it isn't there" }
+                devices.playOn(device.id)
+            }
+        case "here": devices.playHere()
+        case "volume": devices.setVolumeShown(Double(with) ?? 0)
+        case "play": graph.player.play(await graph.library.songsOfAlbumNow(with), startIndex: 0)
+        case "next": graph.player.next()
+        case "toggle": graph.player.toggle()
+        case "signout": graph.auth.signOut()
+        default: return "no such order: \(order)"
+        }
+        return nil
+    }
+
+    /** What the iPhone does right now. */
+    private static func look(_ graph: AppGraph) -> String {
+        let devices = graph.devices
+        let shown = graph.player.state
+        let own = graph.player.ownState
+        var out: [String: Any] = [
+            "on": devices.enabled,
+            "visits": devices.visits.all.map { ["name": $0.peer.name, "here": $0.connection != nil, "serving": $0.serving] as [String: Any] },
+            "phone": Int(graph.volume.percent.rounded()),
+            "system": graph.volume.isSystem,
+            "playing": shown.isPlaying,
+            "at": Int(graph.player.positionMs()),
+            "own": ["playing": own.isPlaying ? "PLAYING" : own.isActive ? "LOADING" : "PAUSED", "id": own.current?.id ?? ""],
+        ]
+        if let typed = devices.typedCode { out["typed"] = typed }
+        if let code = devices.visits.code { out["code"] = ConnectCrypto.showCode(code) }
+        if let controlling = devices.controlling { out["controlling"] = controlling }
+        if let volume = devices.volume { out["volume"] = volume }
+        if let title = shown.current?.title { out["title"] = title }
+        guard let data = try? JSONSerialization.data(withJSONObject: out) else { return "{}" }
+        return String(decoding: data, as: UTF8.self)
     }
 
     /**
