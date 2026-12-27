@@ -126,12 +126,25 @@ and Control Center controls, AirPlay, and downloads for offline listening.
 
 Kultr isn't on the App Store. You install it yourself, a process called
 *sideloading*, which works on any iPhone or iPad running iOS 26 or later
-without jailbreaking. All you need is a free Apple ID, and either a computer
-(Windows, macOS or Linux) or, on iOS 27, just the iPhone.
+without jailbreaking. There are two ways, a cheap one and a free one.
 
 **➡️ Step-by-step guide for first-timers: [docs/INSTALL.md](docs/INSTALL.md)**
 
-In short: download `Kultr.ipa` from the
+### Cheap: FlareStore
+
+**[FlareStore](https://flarestore.vip/r/evropiani) is by far the easiest
+method.** It costs a few dollars for a whole year, needs no computer, and
+there is nothing to refresh every week. Get a plan (the cheapest is enough),
+install the FlareStore app, add the source
+`https://evropiani.com/apps.json` and install Kultr from it.
+[Step by step](docs/INSTALL.md#cheap-flarestore)
+
+<sub>Referral link: the price is the same for you, and evropiani gets a share.</sub>
+
+### Free: your own Apple ID
+
+You need a free Apple ID, and either a computer (Windows, macOS or Linux) or,
+on iOS 27, just the iPhone. Download `Kultr.ipa` from the
 [latest release](https://github.com/evropiani/Kultr_iOS/releases/latest),
 then install it with your Apple ID:
 
@@ -143,16 +156,19 @@ then install it with your Apple ID:
   [SideInstaller](https://github.com/FrizzleM/SideInstaller) (only from
   [sideinstaller.net](https://sideinstaller.net/)) install SideStore, and
   install `Kultr.ipa` in SideStore. That works start to finish on iOS 27; iOS
-  18 to 26 need a pairing file made on a computer once.
+  26 needs a pairing file made on a computer once.
   [How](docs/INSTALL.md#without-a-computer-sideinstaller-and-localdevvpn)
-
-**AltStore / SideStore source:** `https://evropiani.com/apps.json`
-Add it under **Sources** and new versions arrive as updates.
 
 With a free Apple ID the app has to be re-signed every 7 days. SideStore and
 Sideloadly can do that for you automatically. Your library, downloads and
-settings survive it, and installing a new release over the old one keeps them
-too.
+settings survive it.
+
+### Updates
+
+**Source for FlareStore, AltStore and SideStore:**
+`https://evropiani.com/apps.json`
+Add it once and new versions arrive as updates. Installing a new release over
+the old one keeps your library, downloads and settings.
 
 The IPA is unsigned: the tool you install it with signs it for your device.
 Every push to `main` is built by GitHub Actions, and the resulting IPA
@@ -210,4 +226,11 @@ SwiftNIO SSH).
 
 ## License
 
-Apache License 2.0. See [LICENSE](LICENSE).
+GNU General Public License v3.0, see [LICENSE](LICENSE). You may use, change
+and share Kultr for iOS, and whoever passes a changed version on has to share
+its code under the same license. Up to version 2.7.0, Kultr for iOS was under
+the Apache License 2.0.
+
+The license covers the code, not the names “evropiani” and “Kultr” or
+their logos and icons. If you publish a version of your own, give it another
+name and icon.
