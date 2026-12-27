@@ -1,0 +1,4 @@
+03:06:26.315 the app asks
+03:06:26.498 the number is 530 563
+03:06:38.513 allowed
+03:06:42.567 the app is linked and says hello as “iPhone 17 Pro”

@@ -1,0 +1,47 @@
+03:05:38.365 ok    the app made its link in the account (1011 ms)
+03:05:38.669 ok    the app answered the question (51 ms)
+      the number is 893 446
+03:05:42.374 ok    the app let this device in (3704 ms)
+03:05:42.747 ok    the app said hello (370 ms)
+03:05:42.748 ok    it says what it plays (0 ms)
+03:05:44.365 ok    load was done (1614 ms)
+03:05:44.416 ok    the second song plays there (50 ms)
+03:05:44.416 ok    its queue came (0 ms)
+03:05:44.672 ok    next was done (255 ms)
+03:05:44.825 ok    the third song plays (153 ms)
+03:05:44.890 ok    seek was done (64 ms)
+03:05:45.055 ok    from 0:40 (165 ms)
+03:05:45.180 ok    volume was done (124 ms)
+03:05:45.282 ok    at 40 % (102 ms)
+03:05:45.389 ok    pause was done (107 ms)
+03:05:45.597 ok    it paused (208 ms)
+03:05:45.715 ok    remove was done (117 ms)
+03:05:45.907 ok    one song fewer (192 ms)
+03:05:45.959 ok    move was done (52 ms)
+03:05:46.172 ok    and two swapped (211 ms)
+03:05:46.233 ok    play was done (61 ms)
+03:05:46.338 ok    it plays again (105 ms)
+03:05:46.393 ok    volume was done (53 ms)
+      told to load 43183 #2
+03:05:49.421 ok    the app moved its music here (3028 ms)
+03:05:49.613 ok    and shows the queue of this device (153 ms)
+03:05:49.853 ok    its own music paused (239 ms)
+      told to pause
+      told to play
+      told to next
+03:05:53.096 ok    the app says pause (3243 ms)
+03:05:53.096 ok    the app says play (0 ms)
+03:05:53.097 ok    the app says next (0 ms)
+      told to seek 30204
+      told to volume 55
+03:05:53.547 ok    the app says seek (450 ms)
+03:05:53.547 ok    the app says volume (0 ms)
+      told to remove #4
+03:05:54.452 ok    the app says remove (905 ms)
+      told to start #2
+03:05:54.651 ok    the app says start (199 ms)
+03:06:01.838 ok    and takes its music back (7186 ms)
+      told to pause
+03:06:02.366 ok    playing there again (441 ms)
+03:06:02.366 ok    and paused here (0 ms)
+Konnekt works in both directions.
