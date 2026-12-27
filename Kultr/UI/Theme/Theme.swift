@@ -90,7 +90,9 @@ struct KultrColors: Equatable {
             glass: paper.opacity(min(1, 0.8 * scale)),
             glassStrong: paper,
             edge: edgeBase.opacity(edgeAlpha),
-            line: inkBase.opacity(0.12)
+            line: inkBase.opacity(0.12),
+            // Darker than on black, so it reads as text on cream.
+            danger: Color(argb: 0xB3261E)
         )
     }
 }
