@@ -178,10 +178,9 @@ struct Greeting: View {
             let side = (width - gap * CGFloat(Self.row - 1)) / CGFloat(Self.row)
             VStack(spacing: 28) {
                 VStack(spacing: gap) {
-                    ForEach(0..<(covers.count / Self.row), id: \.self) { row in
+                    ForEach(Array(stride(from: 0, to: covers.count, by: Self.row)), id: \.self) { start in
                         HStack(spacing: gap) {
-                            ForEach(0..<Self.row, id: \.self) { column in
-                                let index = row * Self.row + column
+                            ForEach(start..<min(start + Self.row, covers.count), id: \.self) { index in
                                 Image(uiImage: covers[index])
                                     .resizable()
                                     .scaledToFill()
@@ -194,8 +193,9 @@ struct Greeting: View {
                         }
                     }
                 }
-                // Its room is there from the start, so the name doesn't jump.
-                .frame(width: width, height: side * 2 + gap, alignment: .bottom)
+                // Its room is there from the start, so the name doesn't jump. It
+                // goes to the middle when there is nothing to show.
+                .frame(width: width, height: shown && covers.isEmpty ? 0 : side * 2 + gap, alignment: .bottom)
                 .accessibilityHidden(true)
                 Text("Welcome, \(name)")
                     .font(KFont.headlineLarge)
@@ -217,7 +217,7 @@ struct Greeting: View {
             covers = await Self.load()
             // One frame without them, so they fade in rather than being there.
             try? await Task.sleep(nanoseconds: 50_000_000)
-            shown = true
+            withAnimation(theme.reduceMotion || !covers.isEmpty ? nil : .easeInOut(duration: 0.35)) { shown = true }
             #if DEBUG
             if ScreenshotState.shared.holds { return }
             #endif
@@ -227,7 +227,7 @@ struct Greeting: View {
         }
     }
 
-    /** Two full rows of covers or one, never a row with gaps. */
+    /** Two full rows of covers or one, never a row with gaps. Fewer than a row stand in the middle. */
     private static func load() async -> [UIImage] {
         guard let client = AppGraph.shared.auth.client else { return [] }
         let found = Task { () -> [UIImage] in
@@ -249,6 +249,6 @@ struct Greeting: View {
         }
         let images = await found.value
         late.cancel()
-        return Array(images.prefix(images.count / row * row))
+        return images.count < row ? images : Array(images.prefix(images.count / row * row))
     }
 }

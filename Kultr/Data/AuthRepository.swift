@@ -170,10 +170,11 @@ final class AuthRepository {
 
     /** This Kultr's own login as another device can use it, or nil when there is none to pass on. */
     var ownLogin: PassedLogin? {
-        guard let active, !active.isLocal, client != nil, let password = Keychain.get(active.id) else { return nil }
+        // The one in use, which is there even when the Keychain couldn't keep it.
+        guard let active, !active.isLocal, let mine = client?.credentials else { return nil }
         return PassedLogin(
-            url: active.serverUrl, user: active.username, pass: password,
-            auth: active.authMode == .plain ? "plain" : "token", name: active.label
+            url: active.serverUrl, user: mine.username, pass: mine.password,
+            auth: mine.authMode == .plain ? "plain" : "token", name: active.label
         )
     }
 
