@@ -172,7 +172,7 @@ jobs:
 
           # The other way round: .github/e2e/host.mjs is linked already and lets the iPhone in.
           node .github/e2e/navidrome.mjs 4535 > shots/connect-navidrome2.txt 2>&1 &
-          sleep 1
+          for i in $(seq 1 60); do curl -s -o /dev/null http://127.0.0.1:4535/ && break; sleep 0.5; done
           node .github/e2e/host.mjs http://127.0.0.1:4535 > shots/connect-host.txt 2>&1 &
           HOST=$!
           sleep 3

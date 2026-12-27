@@ -330,9 +330,10 @@ try {
   await enterInBrowser((await phone()).code)
   await laptop.button(laptop.sheet, 'Yes, sign it in').click()
   await phoneIs('says welcome', 30, (now) => now.greeting === 'friend' && now.server === 'http://127.0.0.1:4533')
-  await pause(1_800)
-  picture('greeting')
+  // The browser's note goes after a few seconds, and pictures can take long.
   await until('browser: knows that it worked', 10, () => laptop.page.getByText(/is signed in\.$/).first().isVisible())
+  await pause(1_200)
+  picture('greeting')
   await phoneIs('and goes on to the library', 15, (now) => !now.greeting)
 
   console.log('And the other way round.')
