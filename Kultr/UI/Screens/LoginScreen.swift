@@ -36,6 +36,9 @@ struct LoginScreen: View {
     @State private var busy = false
     @State private var problem: (step: Step, text: String)?
     @State private var filled = false
+    /** The server a code brought, while its login is tried. */
+    @State private var codeHost: String?
+    @State private var codeProblem: String?
     @FocusState private var field: Field?
 
     var body: some View {
@@ -74,6 +77,12 @@ struct LoginScreen: View {
             .scrollDismissesKeyboard(.interactively)
         }
         .onAppear(perform: fill)
+        // With the step, not with the page that shows it: that one is still
+        // fading out when somebody comes straight back.
+        .onChange(of: step) { old, new in
+            if new == .code { showCode() } else if old == .code { hideCode() }
+        }
+        .onDisappear { if step == .code { hideCode() } }
         #if DEBUG
         .task(id: ScreenshotState.shared.signIn?.step) { await pose() }
         #endif
@@ -92,13 +101,8 @@ struct LoginScreen: View {
             Fold(open: step == .password) { secret }
             Fold(open: step == .code) {
                 if step == .code {
-                    SignInCode(use: { login in
-                        await signIn(.init(
-                            serverUrl: login.url, username: login.user, password: login.pass,
-                            label: login.name ?? "", authMode: login.auth == "plain" ? .plain : .token
-                        ))
-                    }, onPassword: { go(.server) })
-                    .padding(20)
+                    SignInCode(host: codeHost, failed: codeProblem, onNew: showCode) { go(.server) }
+                        .padding(20)
                 }
             }
         }
@@ -280,6 +284,27 @@ struct LoginScreen: View {
             }
         case .code: break
         }
+    }
+
+    /** Shows a new code, and tries the login that comes for it. */
+    private func showCode() {
+        codeHost = nil
+        codeProblem = nil
+        // An iPhone that goes to sleep takes the code with it.
+        UIApplication.shared.isIdleTimerDisabled = true
+        AppGraph.shared.devices.logins.show { login in
+            codeHost = ServerAddress.spoken(login.url)
+            codeProblem = await signIn(.init(
+                serverUrl: login.url, username: login.user, password: login.pass,
+                label: login.name ?? "", authMode: login.auth == "plain" ? .plain : .token
+            ))
+            return codeProblem == nil
+        }
+    }
+
+    private func hideCode() {
+        UIApplication.shared.isIdleTimerDisabled = false
+        AppGraph.shared.devices.logins.hide()
     }
 
     /** What went wrong, or nil: then this page is done, and Kultr says welcome. */
@@ -479,11 +504,13 @@ private struct LinkButton: View {
 /** The code another Kultr types in or scans to pass its login on. */
 private struct SignInCode: View {
     @Environment(\.kultr) private var theme
-    /** Tries the login that came. What went wrong, or nil. */
-    let use: (PassedLogin) async -> String?
+    /** The server that came with a login, while it is tried. */
+    let host: String?
+    let failed: String?
+    let onNew: () -> Void
     let onPassword: () -> Void
-    @State private var host: String?
-    @State private var failed: String?
+    /** The last code there was: this page still fades out when it is gone. */
+    @State private var last = ""
 
     var body: some View {
         let c = theme.colors
@@ -500,7 +527,7 @@ private struct SignInCode: View {
                     .foregroundStyle(c.danger)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Go(title: "New code", action: start)
+                Go(title: "New code", action: onNew)
             } else if let waiting = host.map({ "Signing in to \($0)…" }) ?? logins.from.map({ "Now say yes on “\($0)”." }) {
                 HStack(spacing: 12) {
                     ProgressView()
@@ -511,7 +538,7 @@ private struct SignInCode: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 26)
             } else {
-                let code = logins.code ?? ""
+                let code = logins.code ?? last
                 QrCode(text: ConnectCrypto.address(ofLoginCode: code))
                     .frame(maxWidth: 200)
                 Big(ConnectCrypto.showCode(code))
@@ -524,25 +551,7 @@ private struct SignInCode: View {
             LinkButton("Use a password instead", action: onPassword)
         }
         .animation(theme.ease, value: logins.from)
-        .onAppear {
-            // An iPhone that goes to sleep takes the code with it.
-            UIApplication.shared.isIdleTimerDisabled = true
-            start()
-        }
-        .onDisappear {
-            UIApplication.shared.isIdleTimerDisabled = false
-            logins.hide()
-        }
-    }
-
-    private func start() {
-        host = nil
-        failed = nil
-        AppGraph.shared.devices.logins.show { login in
-            host = ServerAddress.spoken(login.url)
-            failed = await use(login)
-            return failed == nil
-        }
+        .onChange(of: logins.code, initial: true) { _, new in if let new { last = new } }
     }
 
     private static func say(_ over: LoginCodes.Over?) -> String? {
