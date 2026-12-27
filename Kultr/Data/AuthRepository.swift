@@ -163,6 +163,20 @@ final class AuthRepository {
         var authMode: AuthMode = .token
     }
 
+    /** The server at what somebody typed as its address, asked for a sign of life before anybody types a password. */
+    func findServer(_ typed: String) async throws -> FoundServer {
+        try await ServerFinder(session: session, userAgent: "Kultr-iOS/\(appVersion)").find(typed)
+    }
+
+    /** This Kultr's own login as another device can use it, or nil when there is none to pass on. */
+    var ownLogin: PassedLogin? {
+        guard let active, !active.isLocal, client != nil, let password = Keychain.get(active.id) else { return nil }
+        return PassedLogin(
+            url: active.serverUrl, user: active.username, pass: password,
+            auth: active.authMode == .plain ? "plain" : "token", name: active.label
+        )
+    }
+
     /** Check the credentials against the server and, if they work, sign in. Returns an error message on failure. */
     func login(_ input: LoginInput) async -> String? {
         let url = normalizeServerUrl(input.serverUrl)

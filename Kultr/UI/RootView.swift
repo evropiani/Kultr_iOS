@@ -25,11 +25,22 @@ struct RootView: View {
             settings: settings
         )
         let coverId = AppGraph.shared.player.state.current?.artworkId
+        let ui = AppGraph.shared.ui
         AppContent()
             .announcements(app: "Kultr", style: AnnouncementStyle(
                 card: theme.colors.elevated, ink: theme.colors.ink, ink2: theme.colors.ink2,
                 accent: theme.colors.accent, onAccent: theme.colors.onAccent, radius: theme.radii.lg
             ))
+            .overlay {
+                if let name = ui.greeting {
+                    Greeting(name: name) { withAnimation(.easeInOut(duration: 0.35)) { ui.greeting = nil } }
+                        .ignoresSafeArea(.keyboard)
+                        .transition(.opacity)
+                }
+            }
+            .overlay {
+                if ui.opening { Opening { ui.opening = false } }
+            }
             .environment(\.kultr, theme)
             .preferredColorScheme(settings.theme == .system ? nil : (dark ? .dark : .light))
             .tint(theme.colors.accent)
@@ -71,12 +82,13 @@ private struct AppContent: View {
         let ui = AppGraph.shared.ui
         if ui.welcomed, let profile = auth.active {
             if auth.client == nil && !profile.isLocal {
-                LoginScreen(prefillUrl: profile.serverUrl, prefillUser: profile.username, onCancel: { auth.signOut() })
+                LoginScreen(prefillUrl: profile.serverUrl, prefillUser: profile.username, prefillLabel: profile.label, onCancel: { auth.signOut() })
             } else {
                 ZStack {
                     MainUI()
                     if let request = ui.login {
                         LoginScreen(
+                            title: request.url.isEmpty ? "Add a server" : "Sign in to Kultr",
                             prefillUrl: request.url,
                             prefillUser: request.user,
                             prefillLabel: request.label,

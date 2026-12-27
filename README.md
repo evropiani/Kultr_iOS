@@ -31,6 +31,9 @@ and Control Center controls, AirPlay, and downloads for offline listening.
   pure black for OLED screens. Every tab keeps its own pages with iOS's
   navigation bar, and Settings is a list of native pages.
 - **A welcome on first start** asks where your music is and shows you around.
+- **Signing in, one step at a time.** Kultr looks for your server before you
+  type a password. Or it shows a code: enter it in a Kultr that is signed in,
+  say yes there, and the new one is signed in too.
 - **Updates from inside the app.** Kultr tells you about new versions, shows
   what's new, and hands the update to SideStore or AltStore.
 - **Library mirror.** The whole library is synced into a local database, so

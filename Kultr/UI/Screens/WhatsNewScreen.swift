@@ -13,6 +13,23 @@ struct WhatsNewItem: Identifiable {
  */
 enum WhatsNew {
     static let notes: [String: [WhatsNewItem]] = [
+        "2.7.0": [
+            WhatsNewItem(
+                icon: "scribble",
+                title: "Kultr opens with its K",
+                text: "On a fresh start, a line draws the K, and Kultr opens. A tap skips it."
+            ),
+            WhatsNewItem(
+                icon: "rectangle.and.pencil.and.ellipsis",
+                title: "Signing in, one step at a time",
+                text: "Server, username, password, in one card that grows. Kultr looks for your server straight away, and you can leave out https:// and the port."
+            ),
+            WhatsNewItem(
+                icon: "qrcode",
+                title: "Sign in with a code",
+                text: "A new device shows a code. Enter it here under Konnekt, say yes, and it is signed in. The other device needs the newest Kultr too."
+            ),
+        ],
         "2.6.0": [
             WhatsNewItem(
                 icon: "laptopcomputer.and.iphone",

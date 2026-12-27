@@ -11,7 +11,9 @@ struct KultrApp: App {
             RootView()
                 // A Kultr Studio style someone shared, or a code for Konnekt: shown first, used only if you choose to.
                 .onOpenURL { url in
-                    if url.host()?.lowercased() == "konnekt" {
+                    // Whoever comes for something wants to see that.
+                    AppGraph.shared.ui.opening = false
+                    if let host = url.host()?.lowercased(), host == "konnekt" || host == "login" {
                         AppGraph.shared.devices.openCodeEntry(ConnectCrypto.readCode(url.absoluteString).map { ConnectCrypto.showCode($0.code) } ?? "")
                         return
                     }

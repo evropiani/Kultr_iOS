@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 /**
  * The app's object graph. Built once and reached through [AppGraph.shared]
@@ -41,6 +42,7 @@ final class AppGraph {
             self.ui.paths = [:]
         }
         if !auth.profiles.isEmpty && !ui.welcomed { ui.finishWelcome() }
+        ui.opening = !settings.settings.reduceMotion && !UIAccessibility.isReduceMotionEnabled
         offline.start()
         player.start()
         sync.onAppStart()

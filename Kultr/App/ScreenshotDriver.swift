@@ -15,13 +15,23 @@ enum ScreenshotDriver {
         let env = ProcessInfo.processInfo.environment
         guard let server = env["KULTR_DEMO_SERVER"], !server.isEmpty else { return }
         let screen = env["KULTR_SCREEN"] ?? "home"
+        let state = ScreenshotState.shared
+        AppGraph.shared.ui.opening = screen == "opening"
+        if screen == "opening" { state.openingAt = 0.62 }
+        if screen.hasPrefix("signin") {
+            state.signIn = (server, env["KULTR_DEMO_USER"] ?? "demo", screen.split(separator: "-").last.map { $0 == "signin" ? "server" : String($0) } ?? "server")
+        }
+        if screen.hasPrefix("tour") {
+            state.showTour = true
+            state.tourPage = Int(screen.dropFirst(4)) ?? 0
+        }
         Task { @MainActor in
             let graph = AppGraph.shared
             let look: ThemeMode = env["KULTR_LOOK"] == "light" ? .light : .dark
             if graph.settings.settings.theme != look { graph.settings.update { $0.theme = look } }
-            if screen == "login" || screen == "welcome" {
+            if screen == "welcome" || screen == "opening" || state.signIn != nil || state.showTour {
                 // The very first launch: nothing signed in yet, so the welcome.
-                try? await Task.sleep(nanoseconds: 2_500_000_000)
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
                 mark(screen, "ok")
                 return
             }
@@ -84,6 +94,9 @@ enum ScreenshotDriver {
             await seedListening()
             actions.navigate(.recap)
         case "whatsnew": graph.ui.whatsNew = true
+        case "greeting":
+            ScreenshotState.shared.holds = true
+            graph.ui.greeting = "Mia"
         case "stations": actions.navigate(.stations)
         case "planner": actions.navigate(.planner(60))
         case "updatelog": ScreenshotState.shared.showUpdateLog = true
@@ -278,7 +291,11 @@ enum ScreenshotDriver {
         case "look": break
         case "enter":
             guard let code = ConnectCrypto.readCode(with) else { return "not a code: \(with)" }
-            devices.typedCode = nil
+            if code.kind == .login {
+                devices.openCodeEntry(ConnectCrypto.showCode(code.code))
+            } else {
+                devices.typedCode = nil
+            }
             devices.enter(code)
         case "code": devices.showVisitCode()
         case "off": devices.setEnabled(false)
@@ -298,6 +315,22 @@ enum ScreenshotDriver {
         case "next": graph.player.next()
         case "toggle": graph.player.toggle()
         case "signout": graph.auth.signOut()
+        // On a phone that is signed out: the sign-in card with a code on it.
+        case "signin": ScreenshotState.shared.signIn = ("", "", "code")
+        case "signin-again":
+            ScreenshotState.shared.signIn = ("", "", "server")
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            ScreenshotState.shared.signIn = ("", "", "code")
+        // To a new device that shows one.
+        case "yes", "no":
+            guard devices.logins.found != nil, let login = graph.auth.ownLogin else { return "no new device" }
+            if order == "no" {
+                devices.closeSheet()
+            } else {
+                let given = await devices.logins.give(login)
+                devices.closeSheet()
+                if given != .signedIn { return "it didn't sign in: \(given)" }
+            }
         default: return "no such order: \(order)"
         }
         return nil
@@ -318,7 +351,12 @@ enum ScreenshotDriver {
             "own": ["playing": own.isPlaying ? "PLAYING" : own.isActive ? "LOADING" : "PAUSED", "id": own.current?.id ?? ""],
         ]
         if let typed = devices.typedCode { out["typed"] = typed }
-        if let code = devices.visits.code { out["code"] = ConnectCrypto.showCode(code) }
+        if let code = devices.visits.code ?? devices.logins.code { out["code"] = ConnectCrypto.showCode(code) }
+        if let new = devices.logins.found { out["new"] = new.name }
+        if let from = devices.logins.from { out["from"] = from }
+        if let over = devices.logins.over { out["over"] = "\(over)" }
+        if let name = graph.ui.greeting { out["greeting"] = name }
+        out["server"] = graph.auth.active?.serverUrl ?? ""
         if let controlling = devices.controlling { out["controlling"] = controlling }
         if let volume = devices.volume { out["volume"] = volume }
         if let title = shown.current?.title { out["title"] = title }
@@ -377,6 +415,14 @@ final class ScreenshotState {
     var showLargeWidgets = false
     var showUpdateLog = false
     var showDevicesSettings = false
+    /** How much of the opening's line is drawn, for a picture of it. */
+    var openingAt: CGFloat?
+    /** How far the sign-in card has got: `server`, `user`, `password` or `code`. */
+    var signIn: (url: String, user: String, step: String)?
+    var showTour = false
+    var tourPage = 0
+    /** Things that go by themselves stay for the picture. */
+    var holds = false
     /** Suggestions under a playlist the demo account cannot change, so the screenshot shows them. */
     var suggestAnyway = false
 }

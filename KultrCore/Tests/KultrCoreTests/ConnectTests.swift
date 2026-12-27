@@ -35,7 +35,13 @@ final class ConnectTests: XCTestCase {
         "visitRoom": "eYEEQsYoqOeeZxcJYpPRSTXPTjQV2zMEJQKZq8YuwGY",
         "visitLinkKey": "q1PwSI9haHCQtz80X3LnLxKwlgh6bOYnkIdjWFfBB7c",
         "hostPub": "BBByDbh039Q3lp2Gj8RliAC_UGfslyPAHa-BxU1GvaH8rouvklYegjz6E_xsfqdC5q0y7GT9xHLiVwi9N6IoSYQ",
-        "visitSecret": "7hqOURSOVlLnOsfbv9OCyfDfgpcoZZkgHeUmiyd9sKg"
+        "visitSecret": "7hqOURSOVlLnOsfbv9OCyfDfgpcoZZkgHeUmiyd9sKg",
+        "loginCode": "K7QM2XPD9F",
+        "loginRoom": "54ktU0XPTtQDDYH5OATR4lSRcpLxW6_7-5l2URC9oBo",
+        "loginLinkKey": "XhCIf4kR-1fP6eAETLtA7zkBi9YBLXplVl_iwhcAmRI",
+        "loginSecret": "C0yifyB7OVJyybdTC-yuu8x-6v7EagQ22G0uAKPAxio",
+        "login": {"url": "https://music.example.com", "user": "mia", "pass": "pässwort", "auth": "token", "name": "Home"},
+        "loginBox": "q_Kz6U7FVrxQAAcXACveQsjr0sHyrk0u781JmXbKsGwhyfkyohL5wHQcSapu4KAJVFyqb7aelfI7RoAgD85jLKWwcDtqszN5Vuzkd6EFmnJs0KC1Iio0Wo1N0KwmuFYgIhXvTJpXJWjFaZIwgoHqBCUBr-J9O79CNW-DbQ"
     }
     """
 
@@ -43,6 +49,8 @@ final class ConnectTests: XCTestCase {
         struct Handover: Decodable, Equatable { let s: String; let p: String }
         let room, sealed, linkSealed, askerPub, giverPub, r, question, answer, number, box, code, codeRoom, codeLinkKey: String
         let visitCode, visitRoom, visitLinkKey, hostPub, visitSecret: String
+        let loginCode, loginRoom, loginLinkKey, loginSecret, loginBox: String
+        let login: PassedLogin
         let step: Int
         let message: ConnectMessage
         let boxed: Handover
@@ -159,6 +167,34 @@ final class ConnectTests: XCTestCase {
         }
         XCTAssertNil(ConnectCrypto.readCode("https://evropiani.com/"))
         XCTAssertNil(ConnectCrypto.readCode(""))
+    }
+
+    func testPassingALoginOn() throws {
+        let v = try vectors
+        let door = ConnectCrypto.link(ofCode: v.loginCode, .login)
+        XCTAssertEqual(door.room, v.loginRoom)
+        XCTAssertEqual(ConnectCrypto.base64url(door.key), v.loginLinkKey)
+        let giver = try P256.KeyAgreement.PrivateKey(rawRepresentation: seed("asker"))
+        let taker = try P256.KeyAgreement.PrivateKey(rawRepresentation: seed("host"))
+        for (mine, theirs) in [(giver, v.hostPub), (taker, v.askerPub)] {
+            let secret = try ConnectCrypto.loginSecret(mine, theirs: theirs, giver: v.askerPub, taker: v.hostPub, door: door.key)
+            XCTAssertEqual(ConnectCrypto.base64url(secret), v.loginSecret)
+            XCTAssertEqual(ConnectCrypto.open(login: v.loginBox, secret: secret, room: door.room).flatMap(PassedLogin.read), v.login)
+            XCTAssertNil(ConnectCrypto.open(login: v.loginBox, secret: secret, room: v.visitRoom))
+            let mineBox = try ConnectCrypto.seal(login: JSONEncoder().encode(v.login), secret: secret, room: door.room)
+            XCTAssertEqual(ConnectCrypto.open(login: mineBox, secret: secret, room: door.room).flatMap(PassedLogin.read), v.login)
+        }
+        XCTAssertNil(ConnectCrypto.open(login: v.loginBox, secret: seed("other"), room: door.room))
+
+        let code = ConnectCrypto.newCode(.login)
+        XCTAssertEqual(ConnectCrypto.showCode("ABCDE23456"), "ABCDE-23456")
+        for way in [ConnectCrypto.showCode(code).lowercased(), ConnectCrypto.address(ofLoginCode: code)] {
+            XCTAssertEqual(ConnectCrypto.readCode(way), TypedCode(kind: .login, code: code), way)
+        }
+        for bad in [#"{"url":"javascript:1","user":"a","pass":"b"}"#, #"{"url":"https://x","user":"","pass":"b"}"#, #"{"url":"https://x","user":"a"}"#] {
+            XCTAssertNil(PassedLogin.read(Data(bad.utf8)), bad)
+        }
+        XCTAssertEqual(PassedLogin.read(Data(#"{"url":"https://x","user":"a","pass":"","auth":"odd"}"#.utf8))?.auth, "token")
     }
 
     func testSongsOnAVisit() throws {

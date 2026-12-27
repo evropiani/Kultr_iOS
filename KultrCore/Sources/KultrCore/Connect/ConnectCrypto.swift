@@ -2,12 +2,25 @@ import CommonCrypto
 import CryptoKit
 import Foundation
 
-/** What a code is for: linking a device of one's own, or sharing music with somebody else's for a while. */
+/** What a code is for: linking a device of one's own, sharing music with somebody else's for a while, or signing a new device in. */
 enum CodeKind: CaseIterable {
-    case link, visit
+    case link, visit, login
 
-    var letters: Int { self == .link ? 12 : 8 }
-    fileprivate var salt: String { self == .link ? "kultr/code/1" : "kultr/visit-code/1" }
+    var letters: Int {
+        switch self {
+        case .link: return 12
+        case .visit: return 8
+        case .login: return 10
+        }
+    }
+
+    fileprivate var salt: String {
+        switch self {
+        case .link: return "kultr/code/1"
+        case .visit: return "kultr/visit-code/1"
+        case .login: return "kultr/login-code/1"
+        }
+    }
 }
 
 /** A code that was typed in or scanned. Its length says what it is for. */
@@ -77,10 +90,32 @@ enum ConnectCrypto {
      * they say. Throws when `theirs` is no key.
      */
     static func visitSecret(_ mine: P256.KeyAgreement.PrivateKey, theirs: String, guest: String, host: String, door: Data) throws -> Data {
-        guard let raw = bytes(base64url: theirs), let guest = bytes(base64url: guest), let host = bytes(base64url: host) else { throw ConnectError.notAKey }
+        try codeSecret(mine, theirs: theirs, typed: guest, shown: host, door: door, info: "kultr/visit/1")
+    }
+
+    /**
+     * What a signed-in device and a new one share once the new one's code was
+     * typed in: made like a visit's secret, but only ever used for one box
+     * with a login in it.
+     */
+    static func loginSecret(_ mine: P256.KeyAgreement.PrivateKey, theirs: String, giver: String, taker: String, door: Data) throws -> Data {
+        try codeSecret(mine, theirs: theirs, typed: giver, shown: taker, door: door, info: "kultr/login/1")
+    }
+
+    private static func codeSecret(_ mine: P256.KeyAgreement.PrivateKey, theirs: String, typed: String, shown: String, door: Data, info: String) throws -> Data {
+        guard let raw = bytes(base64url: theirs), let typed = bytes(base64url: typed), let shown = bytes(base64url: shown) else { throw ConnectError.notAKey }
         let secret = try mine.sharedSecretFromKeyAgreement(with: P256.KeyAgreement.PublicKey(x963Representation: raw))
-        let key = secret.hkdfDerivedSymmetricKey(using: SHA256.self, salt: guest + host + door, sharedInfo: Data("kultr/visit/1".utf8), outputByteCount: 32)
+        let key = secret.hkdfDerivedSymmetricKey(using: SHA256.self, salt: typed + shown + door, sharedInfo: Data(info.utf8), outputByteCount: 32)
         return key.withUnsafeBytes { Data($0) }
+    }
+
+    static func seal(login: Data, secret: Data, room: String, nonce: Data? = nil) throws -> String {
+        base64url(try encrypt(login, key: SymmetricKey(data: secret), context: "login:\(room)", nonce: nonce))
+    }
+
+    /** What was sealed, or nil when it was not made with this secret. */
+    static func open(login box: String, secret: Data, room: String) -> Data? {
+        bytes(base64url: box).flatMap { try? decrypt($0, key: SymmetricKey(data: secret), context: "login:\(room)") }
     }
 
     /** The key two devices share: `asker` and `giver` are their public halves, in that order on both sides. */
@@ -155,16 +190,17 @@ enum ConnectCrypto {
         String(randomBytes(kind.letters).map { codeAlphabet[Int($0 & 31)] })
     }
 
-    /** K7QM-2XPD-9FTA */
+    /** K7QM-2XPD-9FTA, and K7QM2-XPD9F for one that signs in. */
     static func showCode(_ code: String) -> String {
         let letters = Array(code)
-        return stride(from: 0, to: letters.count, by: 4)
-            .map { String(letters[$0..<min($0 + 4, letters.count)]) }
+        let part = letters.count == CodeKind.login.letters ? 5 : 4
+        return stride(from: 0, to: letters.count, by: part)
+            .map { String(letters[$0..<min($0 + part, letters.count)]) }
             .joined(separator: "-")
     }
 
     /** A QR code or a link holds an address with the code at its end. */
-    private static let addresses = ["#konnekt=", "kultr://konnekt/"]
+    private static let addresses = ["#konnekt=", "kultr://konnekt/", "kultr://login/"]
 
     /** What was typed or scanned, as a code, or nil when it isn't one yet. */
     static func readCode(_ typed: String) -> TypedCode? {
@@ -181,6 +217,9 @@ enum ConnectCrypto {
 
     /** What a visit's QR code says: a phone's camera opens Kultr in the browser with it, Kultr's own scanner reads the code. */
     static func address(ofCode code: String) -> String { "https://evropiani.com/KultrWeb/#konnekt=\(code)" }
+
+    /** What the QR code of a device that wants to be signed in says: the camera opens Kultr with it. */
+    static func address(ofLoginCode code: String) -> String { "kultr://login/\(code)" }
 
     /** The room a code opens and its key. Slow on purpose, so codes can't be tried out in bulk. */
     static func link(ofCode code: String, _ kind: CodeKind = .link) -> (room: String, key: Data) {

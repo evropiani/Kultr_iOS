@@ -244,12 +244,14 @@ iPhones need this switched on before they'll open any sideloaded app.
 
 ### Open Kultr
 
-Tap the **K** icon. Kultr welcomes you and asks where your music is:
+Tap the **K** icon. A line draws the K, and Kultr asks where your music is:
 
 - **On my Navidrome server**: type the **server address** (the web address
-  of your Navidrome, for example `https://music.example.com`, the same one
-  you open in a browser), your **username** and **password**, and tap
-  **Connect**. Kultr offers to sync your library. Let it finish once, with
+  of your Navidrome, for example `music.example.com`, the same one you open
+  in a browser) and tap **Continue**. Kultr looks for the server and says what
+  it found. Then your **username**, then your **password**, and tap **Sign
+  in**. Signed in on another device already? Tap **Use a code** instead, and
+  enter the code there under Konnekt. Kultr then copies your library. Let it finish once, with
   Kultr open. After that it only fetches what changed.
 - **On this iPhone**: tap **Choose a folder** and pick the folder your music
   is in (in *On My iPhone*, *iCloud Drive* or a drive). Add more if you like,

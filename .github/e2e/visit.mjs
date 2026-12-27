@@ -64,7 +64,7 @@ const phoneIs = (what, seconds, test) => until(`phone: ${what}`, seconds, async 
 })
 const picture = (name) => simctl('io', simulator, 'screenshot', `${shots}/visit-${name}.png`)
 /** As from the phone's camera or a chat: only typed in, not used yet. */
-const openLink = (code) => simctl('openurl', simulator, `kultr://konnekt/${code.replace('-', '')}`)
+const openLink = (code, what = 'konnekt') => simctl('openurl', simulator, `kultr://${what}/${code.replace('-', '')}`)
 
 // ------------------------------------------------------------ the browser --
 
@@ -84,7 +84,7 @@ const browser = await chromium.launch({
   args: ['--disable-features=WebRtcHideLocalIpsWithMdns', '--autoplay-policy=no-user-gesture-required', '--host-resolver-rules=MAP music.test 127.0.0.1'],
 })
 
-async function web(server, blocked = null) {
+async function newPage(blocked = null) {
   const context = await browser.newContext({ locale: 'en-GB', viewport: { width: 1280, height: 820 } })
   await context.route(/evropiani\.com|api\.github\.com/, (route) => route.abort())
   if (blocked) await context.route(blocked, (route) => route.abort())
@@ -109,11 +109,18 @@ async function web(server, blocked = null) {
   await page.goto(`http://localhost:${PORT}/login`)
   await page.locator('.start__go').click()
   await page.locator('.start').waitFor({ state: 'detached' })
+  return page
+}
+
+async function web(server, blocked = null) {
+  const page = await newPage(blocked)
   await page.locator('#server').fill(server)
+  await page.locator('#server').press('Enter')
   // Somebody else on that server: two devices of one person would ask to be linked.
-  await page.locator('#username').fill('friend')
-  await page.locator('#password').fill('demo')
-  await page.locator('form.login__card button[type=submit]').first().click()
+  await page.locator('.step[data-open=true] #username').fill('friend')
+  await page.locator('#username').press('Enter')
+  await page.locator('.step[data-open=true] #password').fill('demo')
+  await page.locator('#password').press('Enter')
   await page.waitForURL((url) => !url.pathname.endsWith('/login'))
   await page.waitForTimeout(4_000)
   // The tour and What's new.
@@ -295,6 +302,52 @@ try {
   await phone('off')
   await phoneIs('switched off', 10, (now) => !now.on && now.visits.length === 0)
   await until('browser: the phone is gone from the list', 10, async () => (await laptop.page.locator('.devices__shared').count()) === 0)
+
+  // ------------------------------------------------- 4: signing in with a code --
+  console.log('The phone shows a code to be signed in, and the browser gives it its login.')
+  const enterInBrowser = async (typed) => {
+    await laptop.open()
+    await laptop.button(laptop.sheet, 'Enter a code').click()
+    await laptop.page.locator('.devices__code').fill(typed)
+    await laptop.sheet.locator('button[type=submit]').click()
+    await laptop.page.getByText(/^Sign in “/).waitFor({ timeout: 30_000 })
+  }
+  await phone('signin')
+  await phoneIs('shows a code', 10, (now) => /^\w{5}-\w{5}$/.test(now.code ?? ''))
+  await pause(2_000)
+  picture('signin-code')
+  code = (await phone()).code
+  await enterInBrowser(code)
+  await phoneIs('says who wants to sign it in', 10, (now) => now.from)
+  await laptop.shoot('pass-login')
+  await laptop.button(laptop.sheet, 'No').click()
+  await phoneIs('was told no', 10, (now) => now.over === 'refused' && now.server === '')
+  await pause(1_000)
+  picture('signin-refused')
+  await phone('signin-again')
+  await phoneIs('shows another code', 10, (now) => now.code && now.code !== code)
+  await enterInBrowser((await phone()).code)
+  await laptop.button(laptop.sheet, 'Yes, sign it in').click()
+  await phoneIs('says welcome', 30, (now) => now.greeting === 'friend' && now.server === 'http://127.0.0.1:4533')
+  picture('greeting')
+  await until('browser: knows that it worked', 10, () => laptop.page.getByText(/is signed in\.$/).first().isVisible())
+  await phoneIs('and goes on to the library', 15, (now) => !now.greeting)
+
+  console.log('And the other way round.')
+  const fresh = await newPage()
+  await fresh.getByRole('button', { name: 'Signed in on another device? Use a code' }).click()
+  await until('browser: shows a code', 10, async () => /^\w{5}-\w{5}$/.test((await fresh.locator('.login__code').innerText().catch(() => '')).trim()))
+  code = (await fresh.locator('.login__code').innerText()).trim()
+  openLink(code, 'login')
+  await phoneIs('a link only fills in the code', 15, (now) => now.typed === code && !now.new)
+  await phone('enter', code)
+  await phoneIs('found the new device', 30, (now) => now.new)
+  await pause(1_000)
+  picture('pass-login')
+  await phone('yes')
+  await until('browser: says welcome', 30, () => fresh.getByText('Welcome, friend').isVisible())
+  await fresh.waitForURL((url) => !url.pathname.endsWith('/login'), { timeout: 15_000 })
+  check('browser: signed in', true)
 } catch (error) {
   check('no surprises', false, error.stack)
   await Promise.all(browser.contexts().flatMap((context) => context.pages()).map((page, i) => page.screenshot({ path: `${shots}/visit-web-end-${i}.png` }).catch(() => {})))

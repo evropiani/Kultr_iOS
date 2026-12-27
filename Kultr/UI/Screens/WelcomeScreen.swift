@@ -2,16 +2,15 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 private enum WelcomeStep: Int {
-    case hello, choice, server, folders, tour
+    case choice, server, folders, tour
 }
 
 /**
- * The first start: a welcome, then where the music is (a Navidrome server, or
- * folders on this iPhone), then a short tour of what Kultr does.
+ * The first start, after the opening: where the music is (a Navidrome server,
+ * or folders on this iPhone), then a short tour of what Kultr does.
  *
- * Also shown, without the welcome and the tour, when every library has been
- * signed out of: [returning] starts at the choice and finishes once a library
- * is in use.
+ * Also shown, without the tour, when every library has been signed out of:
+ * [returning] finishes once a library is in use.
  */
 struct WelcomeFlow: View {
     @Environment(\.kultr) private var theme
@@ -19,33 +18,25 @@ struct WelcomeFlow: View {
     /** Back to the music of somebody else's device, for someone connected with a code. */
     let onLeave: (() -> Void)?
     let onFinished: () -> Void
-    @State private var step: WelcomeStep
+    @State private var step = WelcomeStep.choice
     @State private var forward = true
     @State private var local = false
-
-    init(returning: Bool, onLeave: (() -> Void)? = nil, onFinished: @escaping () -> Void) {
-        self.returning = returning
-        self.onLeave = onLeave
-        self.onFinished = onFinished
-        _step = State(initialValue: returning || onLeave != nil ? .choice : .hello)
-    }
 
     var body: some View {
         ZStack {
             PlainBackdrop()
             Group {
                 switch step {
-                case .hello: Hello { go(.choice) }
                 case .choice:
                     Choice(
                         returning: returning,
                         onServer: { go(.server) },
                         onLocal: { go(.folders) },
-                        onBack: onLeave ?? (returning ? nil : { go(.hello) }),
+                        onBack: onLeave,
                         onSaved: onFinished
                     )
                 case .server:
-                    LoginScreen(onCancel: { go(.choice) }, onDone: {
+                    LoginScreen(cancelTitle: "Back", onCancel: { go(.choice) }, onDone: {
                         local = false
                         ready()
                     })
@@ -56,7 +47,12 @@ struct WelcomeFlow: View {
                         local = true
                         ready()
                     })
-                case .tour: Tour(local: local, onDone: onFinished)
+                case .tour:
+                    #if DEBUG
+                    Tour(local: local, page: ScreenshotState.shared.tourPage, onDone: onFinished)
+                    #else
+                    Tour(local: local, onDone: onFinished)
+                    #endif
                 }
             }
             .id(step)
@@ -67,7 +63,18 @@ struct WelcomeFlow: View {
                 )
             )
         }
+        #if DEBUG
+        .onChange(of: ScreenshotState.shared.signIn?.step, initial: true) { pose() }
+        #endif
     }
+
+    #if DEBUG
+    /** For CI's pictures. */
+    private func pose() {
+        if ScreenshotState.shared.signIn != nil { step = .server }
+        if ScreenshotState.shared.showTour { step = .tour }
+    }
+    #endif
 
     private func go(_ next: WelcomeStep) {
         forward = next.rawValue > step.rawValue
@@ -95,39 +102,6 @@ private struct WelcomePage<Content: View>: View {
     }
 }
 
-private struct Hello: View {
-    @Environment(\.kultr) private var theme
-    let onNext: () -> Void
-
-    var body: some View {
-        let c = theme.colors
-        VStack(spacing: 0) {
-            Spacer()
-            Image("KultrLogo")
-                .resizable()
-                .scaledToFit()
-                .frame(width: 120, height: 120)
-                .shadow(color: .black.opacity(0.35), radius: 20, y: 10)
-            Text("Welcome to Kultr")
-                .font(.system(size: 34, weight: .bold))
-                .foregroundStyle(c.ink)
-                .multilineTextAlignment(.center)
-                .padding(.top, 28)
-            Text("Your music, mixed the way a DJ would mix it. From your own Navidrome server, or straight from this iPhone.")
-                .font(.system(size: 17))
-                .foregroundStyle(c.ink2)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 380)
-                .padding(.top, 12)
-            Spacer()
-            WideButton(title: "Get started", icon: "arrow.right", prominent: true, action: onNext)
-                .frame(maxWidth: 420)
-                .padding(.bottom, 24)
-        }
-        .padding(.horizontal, 24)
-    }
-}
-
 private struct Choice: View {
     @Environment(\.kultr) private var theme
     let returning: Bool
@@ -140,6 +114,8 @@ private struct Choice: View {
         let c = theme.colors
         let auth = AppGraph.shared.auth
         WelcomePage {
+            KMark(size: 72)
+                .padding(.bottom, 6)
             Text("Where is your music?")
                 .font(.system(size: 28, weight: .bold))
                 .foregroundStyle(c.ink)
@@ -271,29 +247,37 @@ private struct Folders: View {
 }
 
 private struct Feature: Identifiable {
-    let icon: String
+    let drawing: TourDrawing.Name
     let title: String
     let text: String
     var id: String { title }
 }
 
-private struct Tour: View {
+/** What Kultr does, in five short pages. */
+struct Tour: View {
     @Environment(\.kultr) private var theme
     let local: Bool
     let onDone: () -> Void
-    @State private var page = 0
+    @State private var page: Int
+
+    init(local: Bool, page: Int = 0, onDone: @escaping () -> Void) {
+        self.local = local
+        self.onDone = onDone
+        _page = State(initialValue: page)
+    }
 
     private var features: [Feature] {
-        var list = [
-            Feature(icon: "sparkles", title: "Mixes like a DJ", text: "InjeKt measures each track's tempo, key and structure, then blends one into the next on the beat. Prefer it simple? Crossfade, gapless or a clean cut, in Settings."),
-            Feature(icon: "hand.draw", title: "Glass you can slide", text: "Touch the tab bar and slide your finger along it. Swipe sideways through your library, and pull the player down to close it."),
-            Feature(icon: "hand.tap", title: "Touch and hold", text: "Touch and hold a track, an album or an artist to play it next, queue it, favourite it or add it to a playlist. Swipe a track to play it next or queue it."),
+        [
+            Feature(drawing: .mix, title: "Mixes like a DJ", text: "InjeKt finds the tempo and key of every song and blends it into the next one on the beat. Prefer it simple? Crossfade, gapless and a clean cut are in Settings."),
+            Feature(drawing: .konnekt, title: "Every device, one player", text: "With Konnekt, your computer plays and your phone is the remote, or the other way round. A code is enough to play your music at a friend’s, without giving them your login."),
+            local
+                ? Feature(drawing: .edit, title: "Make the cut", text: "Trim a long intro, cut out a part, or correct the title, cover and lyrics.")
+                : Feature(drawing: .edit, title: "Make the cut", text: "Trim a long intro, cut out a part, or correct the title, cover and lyrics. If you run the server, the change is saved there too, and the original is kept for 7 days."),
+            local
+                ? Feature(drawing: .widget, title: "On your Home Screen", text: "Add the Kultr widget and see what’s playing, with play, pause and skip.")
+                : Feature(drawing: .offline, title: "Take it with you", text: "Download albums, playlists or your whole library and listen without a connection. What you play on the way is counted on your server later."),
+            Feature(drawing: .yours, title: "Make it yours", text: "Choose what’s on your Home page, take the colours from your covers, go light or dark. And one tip: touch and hold any song, album or artist to see what you can do with it."),
         ]
-        list.append(local
-            ? Feature(icon: "rectangle.on.rectangle", title: "On your Home Screen", text: "Add the Kultr widget to your Home Screen or Lock Screen: what's playing, with play, pause and skip. Control Center and headphones work too.")
-            : Feature(icon: "arrow.down.circle", title: "Take it offline", text: "Download albums, playlists or your whole library, and they play without a connection. Plays made offline reach your server later."))
-        list.append(Feature(icon: "paintpalette", title: "Make it yours", text: "Choose the shelves on your Home page, colours taken from your artwork, light or dark. It's all in Settings."))
-        return list
     }
 
     var body: some View {
@@ -313,13 +297,11 @@ private struct Tour: View {
             .padding(.top, 12)
             TabView(selection: $page) {
                 ForEach(Array(list.enumerated()), id: \.element.id) { index, feature in
-                    VStack(spacing: 20) {
+                    VStack(spacing: 18) {
                         Spacer()
-                        Image(systemName: feature.icon)
-                            .font(.system(size: 44, weight: .semibold))
-                            .foregroundStyle(c.accent)
-                            .frame(width: 112, height: 112)
-                            .background(Circle().fill(c.accentSoft))
+                        TourDrawing(name: feature.drawing)
+                            .frame(width: 220, height: 143)
+                            .padding(.bottom, 12)
                         Text(feature.title)
                             .font(.system(size: 28, weight: .bold))
                             .foregroundStyle(c.ink)

@@ -14,7 +14,7 @@ private func icon(for os: String) -> String {
     }
 }
 
-private let devicesPrivacy = "Your devices talk through Kultr's own messenger, which runs at Cloudflare. What they say is encrypted, so only your devices can read it. The messenger only sees that devices connect, when, and from which internet address. Your music and your server's password never go through it."
+private let devicesPrivacy = "Your devices talk through Kultr’s own messenger, which runs at Cloudflare. What they say is encrypted, so only your devices can read it. The messenger only sees that devices connect, when, and from which internet address. Your music never goes through it, and your server’s password only when you sign a new device in with a code, locked for that device alone."
 
 /** Opens the list of devices; lit while this iPhone controls one of them. */
 struct DevicesButton: View {
@@ -162,6 +162,7 @@ private struct DevicesSheet: View {
         } else if devices.typedCode != nil {
             CodeEntry(onScan: { scanning = true }) { connected in
                 devices.typedCode = nil
+                devices.logins.leave()
                 // Nothing else to do here for somebody who came to hear.
                 if connected && graph.auth.active == nil { onDismiss() }
             }

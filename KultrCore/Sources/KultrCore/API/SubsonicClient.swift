@@ -30,7 +30,7 @@ func describeError(_ error: Error) -> String {
         case 20: return "Your server is too old for this client."
         case 30: return "This client is too old for your server."
         case 40: return "Wrong username or password."
-        case 41: return "Token authentication is disabled on this server. Switch to “Plain password” in the advanced options (and use HTTPS!)."
+        case 41: return "Token authentication is disabled on this server. Turn on “Send the password in plain form” in the advanced options (and use HTTPS!)."
         case 50: return "Your account is not allowed to do that."
         case 60: return "This feature needs a Subsonic Premium subscription (not applicable to Navidrome)."
         case 70: return "Not found."

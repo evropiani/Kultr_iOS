@@ -228,6 +228,8 @@ final class DeviceCenter {
     func closeSheet() {
         sheetOpen = false
         typedCode = nil
+        // A new device that waits for a yes gets none.
+        logins.leave()
     }
 
     // ------------------------------------------------------------ inside --
@@ -235,6 +237,8 @@ final class DeviceCenter {
     @ObservationIgnored private unowned let graph: AppGraph
     /** Devices that aren't the person's own, connected with a code for a while. */
     @ObservationIgnored private(set) lazy var visits = Visits(center: self, graph: graph)
+    /** Signing a new device in with a code, on either end. */
+    @ObservationIgnored private(set) lazy var logins = LoginCodes(center: self)
     @ObservationIgnored private var saved = Saved()
     /** The switch as it was the last time anyone looked. */
     @ObservationIgnored private var on = false
@@ -1212,9 +1216,18 @@ final class DeviceCenter {
         visits.showCode()
     }
 
-    /** What was typed or scanned: links this device, or connects it with somebody else's. */
+    /** What was typed or scanned: links this device, connects it with somebody else's, or finds a new one to sign in. */
     func enter(_ typed: TypedCode) {
-        if typed.kind == .link { enterCode(typed.code) } else { visits.enterCode(typed.code) }
+        switch typed.kind {
+        case .link: enterCode(typed.code)
+        case .visit: visits.enterCode(typed.code)
+        case .login:
+            guard graph.auth.ownLogin != nil else { return }
+            Task {
+                guard await !logins.look(for: typed.code) else { return }
+                graph.messages.show("No device answered to this code. Check it, and that the other device still shows it.", .warning, long: true)
+            }
+        }
     }
 
     /** The ✕ beside its name. */
@@ -1291,6 +1304,7 @@ final class DeviceCenter {
     }
 
     private func wake() {
+        logins.wake()
         nap?.cancel()
         nap = nil
         if napTask != .invalid {

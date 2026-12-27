@@ -50,7 +50,7 @@ struct VisitCode: View {
 }
 
 /** Dark on white in every theme: not every camera reads it the other way round. */
-private struct QrCode: View {
+struct QrCode: View {
     @Environment(\.kultr) private var theme
     let text: String
     @State private var image: UIImage?
@@ -87,7 +87,7 @@ private struct QrCode: View {
 /** What both devices agree to with a visitor's code. */
 private let visitAgreement = "Both devices can then play their music on the other one and control what plays there, until one of you disconnects. For the music itself the two may connect directly, and then see each other's internet address."
 
-/** For both kinds of code: how long it is says which one it is. */
+/** For every kind of code: how long it is says which one it is. */
 struct CodeEntry: View {
     @Environment(\.kultr) private var theme
     let onScan: () -> Void
@@ -100,9 +100,25 @@ struct CodeEntry: View {
         let devices = AppGraph.shared.devices
         let signedIn = AppGraph.shared.auth.active != nil
         let code = ConnectCrypto.readCode(devices.typedCode ?? "")
-        let knocking = devices.visits.knocking
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Type the code the other device shows under Konnekt.")
+        let login = code?.kind == .login ? AppGraph.shared.auth.ownLogin : nil
+        let knocking = devices.visits.knocking || devices.logins.looking
+        if let new = devices.logins.found, let login {
+            PassLogin(device: new, login: login) { onDone(false) }
+        } else {
+            entry(code, login: login, signedIn: signedIn, knocking: knocking)
+        }
+    }
+
+    private func entry(_ code: TypedCode?, login: PassedLogin?, signedIn: Bool, knocking: Bool) -> some View {
+        let devices = AppGraph.shared.devices
+        let usable = switch code?.kind {
+        case .visit: true
+        case .link: signedIn
+        case .login: login != nil
+        case nil: false
+        }
+        return VStack(alignment: .leading, spacing: 14) {
+            Text("Type the code the other device shows.")
                 .foregroundStyle(theme.colors.ink2)
             TextField("XXXX-XXXX", text: Binding(
                 get: { devices.typedCode ?? "" },
@@ -119,20 +135,24 @@ struct CodeEntry: View {
             .background(RoundedRectangle(cornerRadius: theme.radii.xs, style: .continuous).strokeBorder(theme.colors.edge, lineWidth: 1))
             .focused($typing)
             .disabled(knocking)
-            .onSubmit { connect(code, signedIn: signedIn) }
+            .onSubmit { if usable { connect(code) } }
             if code?.kind == .link && !signedIn {
                 Small("This code links your own devices. Sign in to a server or choose a music folder first.")
             } else if code?.kind == .visit {
                 Small(visitAgreement)
+            } else if code?.kind == .login {
+                Small(login != nil
+                    ? "This code signs a new device in with your login. You are asked before it gets it."
+                    : "This code signs a new device in. This Kultr isn’t signed in to a server itself, so it has no login to pass on.")
             }
             ButtonRow {
                 Pill("Cancel") { onDone(false) }
                 if ScanCode.possible && !knocking { Pill("Scan", icon: "qrcode.viewfinder", action: onScan) }
                 Pill(
-                    knocking ? "Connecting…" : code?.kind == .link ? "Link" : "Connect",
+                    knocking ? "Connecting…" : code?.kind == .link ? "Link" : code?.kind == .login ? "Continue" : "Connect",
                     accent: true,
-                    enabled: !knocking && (code?.kind == .visit || (code != nil && signedIn))
-                ) { connect(code, signedIn: signedIn) }
+                    enabled: !knocking && usable
+                ) { connect(code) }
             }
         }
         .onAppear {
@@ -144,12 +164,51 @@ struct CodeEntry: View {
         }
     }
 
-    private func connect(_ code: TypedCode?, signedIn: Bool) {
+    private func connect(_ code: TypedCode?) {
         let devices = AppGraph.shared.devices
-        guard let code, !devices.visits.knocking, code.kind == .visit || signedIn else { return }
+        guard let code, !devices.visits.knocking, !devices.logins.looking else { return }
         typing = false
         devices.enter(code)
         if code.kind == .link { onDone(false) }
+    }
+}
+
+/** "Sign in “iPhone”?": the login only leaves this device after a yes. */
+private struct PassLogin: View {
+    @Environment(\.kultr) private var theme
+    let device: LoginCodes.NewDevice
+    let login: PassedLogin
+    let onDone: () -> Void
+
+    var body: some View {
+        let giving = AppGraph.shared.devices.logins.giving
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Sign in “\(device.name)”?")
+                .font(KFont.titleMedium)
+                .foregroundStyle(theme.colors.ink)
+            Text("It gets your login for \(ServerAddress.spoken(login.url)) and stays signed in. Say yes only if it is your own device and you have it in front of you.")
+                .foregroundStyle(theme.colors.ink2)
+                .fixedSize(horizontal: false, vertical: true)
+            ButtonRow {
+                Pill("No", enabled: !giving, action: onDone)
+                Pill(giving ? "Signing in…" : "Yes, sign it in", icon: "checkmark", accent: true, enabled: !giving, action: give)
+            }
+        }
+    }
+
+    private func give() {
+        let graph = AppGraph.shared
+        let host = ServerAddress.spoken(login.url)
+        Task {
+            switch await graph.devices.logins.give(login) {
+            case .signedIn:
+                Haptics.success()
+                graph.messages.show("“\(device.name)” is signed in.", .success)
+            case .refused: graph.messages.show("“\(device.name)” got your login, but couldn’t sign in to \(host) with it.", .warning, long: true)
+            case .silent: graph.messages.show("“\(device.name)” doesn’t answer any more.", .warning, long: true)
+            }
+            onDone()
+        }
     }
 }
 
@@ -169,7 +228,7 @@ struct ScanCode: View {
         VStack(alignment: .leading, spacing: 14) {
             switch access {
             case .authorized:
-                Text("Point the camera at the QR code the other device shows under Konnekt.")
+                Text("Point the camera at the QR code the other device shows.")
                     .foregroundStyle(theme.colors.ink2)
                 Camera(onText: read)
                     .aspectRatio(1, contentMode: .fit)
@@ -212,8 +271,8 @@ struct ScanCode: View {
         let devices = AppGraph.shared.devices
         Haptics.success()
         devices.typedCode = ConnectCrypto.showCode(code.code)
-        // Whoever scans a code here means it; one of the person's own is confirmed first.
-        if code.kind == .visit { devices.enter(code) }
+        // Whoever scans a code here means it; one of the person's own is confirmed first, and a new device before it gets a login.
+        if code.kind != .link { devices.enter(code) }
         onType()
         return true
     }

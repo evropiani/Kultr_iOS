@@ -92,6 +92,10 @@ final class AppUI {
     /** Each tab keeps its own stack of pages, like any iOS app. */
     var paths: [MainTab: [Route]] = [:]
     var playerOpen = false
+    /** The K drawing itself, once on a fresh start. */
+    var opening = false
+    /** Who just signed in, while Kultr says welcome. */
+    var greeting: String?
     /**
      * Hearts as you last set them, by id, until the library has caught up. A
      * heart shows this first, so tapping it again always undoes the last tap,
@@ -137,6 +141,13 @@ final class AppUI {
 
     /** What's new: open on the first start after an update, with everything since the version last seen. */
     var whatsNew = false
+
+    /** Waits until the opening and the welcome are over: a page that opens now would come up over them. */
+    func settled() async {
+        while (opening || greeting != nil) && !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+    }
 
     func checkWhatsNew() {
         _ = Self.previousVersion
@@ -232,6 +243,7 @@ final class AppActions {
         guard scenes.flatMap(\.windows).allSatisfy({ $0.rootViewController?.presentedViewController == nil }) else { return }
         var still = Transaction()
         still.disablesAnimations = true
+        ui.opening = false
         withTransaction(still) { ui.playerOpen = true }
     }
 

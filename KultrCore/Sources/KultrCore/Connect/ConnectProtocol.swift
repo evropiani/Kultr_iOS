@@ -209,6 +209,28 @@ struct Packed {
     var base: String?
 }
 
+/** What a signed-in device hands to a new one: everything it needs to sign in to the same server. */
+struct PassedLogin: Codable, Equatable {
+    /** The server's address, with http or https. */
+    var url: String
+    var user: String
+    var pass: String
+    /** `plain` when the server takes no tokens. */
+    var auth: String?
+    /** What the person calls the server. */
+    var name: String?
+
+    /** The login that was in a box, or nil when that isn't one. */
+    static func read(_ data: Data) -> PassedLogin? {
+        guard var login = try? JSONDecoder().decode(PassedLogin.self, from: data), !login.user.isEmpty,
+              login.url.range(of: #"^https?://[^/\s]+"#, options: [.regularExpression, .caseInsensitive]) != nil
+        else { return nil }
+        login.auth = login.auth == "plain" ? "plain" : "token"
+        login.name = login.name.flatMap { $0.isEmpty ? nil : String($0.prefix(100)) }
+        return login
+    }
+}
+
 /**
  * One message of any kind. Every message has its kind `k`, the sender's
  * session `s` and a number `n` that only goes up; the rest depends on the
@@ -254,7 +276,7 @@ struct ConnectMessage: Codable, Equatable {
     // watch
     var on: Bool?
 
-    // cmd, done, moved, removed, allow, deny
+    // cmd, done, moved, removed, allow, deny, login, used
     /** The session (cmd, done) or device (the others) it is meant for. */
     var to: String?
     var c: Int?
@@ -318,6 +340,9 @@ struct ConnectMessage: Codable, Equatable {
         case "rtc": return to != nil && c != nil && (o != nil || a != nil)
         case "knock": return id != nil && name != nil && os != nil && Self.isKey(pub, 87)
         case "welcome": return to != nil && id != nil && name != nil && os != nil && Self.isKey(pub, 87)
+        // Without a box: the person there said no.
+        case "login": return to != nil
+        case "used": return to != nil && ok != nil
         case "cmd":
             guard to != nil, c != nil, let order else { return false }
             switch order {

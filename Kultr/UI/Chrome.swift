@@ -56,6 +56,7 @@ struct MainUI: View {
         .task {
             graph.updates.checkInBackground()
             // A moment after opening, so it slides up over the app rather than with it.
+            await ui.settled()
             try? await Task.sleep(nanoseconds: 600_000_000)
             ui.checkWhatsNew()
         }

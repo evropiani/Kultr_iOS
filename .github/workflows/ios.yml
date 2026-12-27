@@ -119,7 +119,7 @@ jobs:
         if: github.ref != 'refs/heads/main' || inputs.screenshots
         with:
           repository: evropiani/Kultr
-          ref: main
+          ref: cc/project-thread-o7wcgr
           path: web
           persist-credentials: false
 
